@@ -9,6 +9,26 @@ test("the app mounts with its translation window", async () => {
   expect(texts).toContain("自动检测");
 });
 
+test("the narrow translation panel keeps source tools clear of the language pair", async () => {
+  const app = await open("./App.tsx", { width: 360, height: 320 });
+  await app.type("label:要翻译的文本", "checkout");
+  const source = app.layout("label:选择源语言")!;
+  const swap = app.layout("label:交换语言")!;
+  const target = app.layout("label:选择目标语言")!;
+  const action = app.layout("label:翻译动作")!;
+  const speaker = app.layout("label:朗读原文")!;
+  expect(speaker.y + speaker.height <= source.y).toBe(true);
+  expect(source.x + source.width <= swap.x).toBe(true);
+  expect(swap.x + swap.width <= target.x).toBe(true);
+  expect(target.x + target.width <= action.x).toBe(true);
+  expect(source.y).toBe(target.y);
+  expect(target.y).toBe(action.y);
+  expect(action.clipped).toBe(false);
+  expect(app.layout("label:替换选区")).toBe(null);
+  await app.press("label:清空");
+  expect(app.layout("label:朗读原文")).toBe(null);
+});
+
 test("hotkey validation accepts and rejects the right shapes", () => {
   expect(validateHotkey("ctrl+alt+c")).toBe(null);
   expect(validateHotkey("alt+space")).toBe(null);

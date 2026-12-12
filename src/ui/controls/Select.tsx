@@ -144,6 +144,7 @@ export function LanguagePicker(props: {
   value: () => string;
   onSelect: (tag: string) => void;
   includeAuto?: boolean;
+  accessibilityLabel: string;
   compact?: boolean;
   subtle?: boolean;
 }) {
@@ -159,7 +160,7 @@ export function LanguagePicker(props: {
       minWidth={92}
       popupWidth={230}
       maxPopupHeight={328}
-      accessibilityLabel="选择语言"
+      accessibilityLabel={props.accessibilityLabel}
       triggerValue={() => languageName(props.value())}
       subtle={props.subtle}
     />

@@ -20,11 +20,7 @@ export interface TranslatePanelProps {
   seed?: () => string;
 }
 
-/** Default height of the input zone: three lines of body text plus the
- * row's vertical air. The divider under it drags to resize it — the
- * splitter pattern of every Windows multi-pane app — so this is a signal
- * rather than a constant; dragging changes the layout directly, there is
- * nothing animated about a drag in progress. */
+// The draggable height includes the source tools for a single line.
 const inputZoneHeight = signal(80);
 const INPUT_ZONE_MIN = 64;
 const INPUT_ZONE_MAX = 300;
@@ -88,12 +84,25 @@ function SplitterInputHeight() {
 
 export function TranslatePanel(props: TranslatePanelProps) {
   const comparison=alignmentSource();
-  const contextVisible=()=>comparison.sourceStart()>=0 && comparison.fits((settings().compact ? 64 : inputZoneHeight())-20);
+  const zoneHeight = () => settings().compact ? INPUT_ZONE_MIN : inputZoneHeight();
+  const lineCount = signal(1);
+  // Reuse spare input space for the tools. Keep the full editor viewport for
+  // wrapped text, and give its hover overlay exactly the same bounds.
+  const editorHeight = () => {
+    if (!inputText()) return zoneHeight() - 24;
+    const preferred = zoneHeight() - 46; // top inset, controls, bottom inset and divider
+    const limit = zoneHeight() - 16; // room for three full lines at the default height
+    return Math.min(limit, Math.max(preferred, lineCount() * 20 + 4));
+  };
+  const contextVisible = () => comparison.sourceStart() >= 0 && comparison.fits(editorHeight());
   const phonetics=phoneticControl();
   const replacePending=signal<{original:string;output:string}|null>(null);
   effect(() => { replacementSource(); replacePending.set(null); });
   const answer=()=>handle()?.entries().find(row=>row.status==="done")?.text;
   const canReplace=()=>Boolean(answer() && replacementSource() && replacementSource()===inputText());
+  const replaceHint = () => replacePending()
+    ? "再次点击确认替换选区 · Ctrl+Shift+Enter"
+    : "用首个完整译文替换选区，需再次确认 · Ctrl+Shift+Enter";
   const replace = async () => {
     const original=inputText(),output=answer();
     if(!output || !canReplace()) return;
@@ -168,73 +177,66 @@ export function TranslatePanel(props: TranslatePanelProps) {
       replacementSource.set("");
       void importImage(event.files[0]?.file ?? undefined,event.uris[0]);
     }}>
-      {/* Input zone: the chromeless CmdPal search-row shape — transparent
-          text on the LayerOnAcrylic surface, no focus border ever (the caret
-          is the focus), a hairline at the bottom. Text starts 20px in like
-          the palette's search row; the action buttons sit in the row's own
-          air, aligned with the first line, never overlapping the text. */}
-      <View onMouseMove={comparison.move} onMouseLeave={comparison.leave} style={{ backgroundColor: colors.layerOnAcrylic, borderBottomWidth: 1, borderBottomColor: colors.dividerStroke, position: "relative", zIndex: 1, height: settings().compact ? 64 : inputZoneHeight() }}>
-        <Input
-          accessibilityLabel="要翻译的文本"
-          value={inputText()}
-          placeholder="输入或粘贴要翻译的文本…"
-          multiline
-          autoCorrect={false}
-          autoCapitalize="none"
-          autoFocus
-          submitBehavior="newline"
-          onChange={(e: { value: string }) => {
-            invalidateImage();
-            replacementSource.set("");
-            inputText.set(e.value);
-            schedule(e.value);
-          }}
-          pasteMaxSize={12*1024*1024}
-          onPaste={event => {
-            if (event.tooLarge.length) {transNotice.set("图片超过 12 MB");return;}
-            if (event.files.length || event.uris.length) {
+      <View style={{ backgroundColor: colors.layerOnAcrylic, borderBottomWidth: 1, borderBottomColor: colors.dividerStroke, position: "relative", zIndex: 1 }}>
+        <View onMouseMove={comparison.move} onMouseLeave={comparison.leave}
+          style={{ height: inputText() ? editorHeight() + 12 : zoneHeight() - 1 }}>
+          <Input
+            accessibilityLabel="要翻译的文本"
+            value={inputText()}
+            placeholder="输入或粘贴要翻译的文本…"
+            multiline
+            autoCorrect={false}
+            autoCapitalize="none"
+            autoFocus
+            submitBehavior="newline"
+            onChange={(e: { value: string }) => {
+              invalidateImage();
               replacementSource.set("");
-              void importImage(event.files[0],event.uris[0]);
-            }
-          }}
-          style={{
-            position: "absolute",
-            left: 20,
-            right: 0,
-            top: 12,
-            height: (settings().compact ? 64 : inputZoneHeight()) - 24,
-            fontFamily: FLUENT_FONT,
-            fontSize: metrics.fontBody,
-            lineHeight: 20,
-            paddingLeft: 0,
-            paddingRight: 42,
-            paddingTop: 0,
-            paddingBottom: 0,
-            color: comparison.hovering() ? "transparent" : colors.textPrimary,
-            placeholderColor: colors.textSecondary,
-            backgroundColor: "transparent",
-            borderWidth: 0,
-          }}
-        />
-        <View style={{pointerEvents:"none",position:"absolute",left:20,top:12,right:42,bottom:9,overflow:"hidden"}}>
-          <Text onTextLayout={comparison.layout} style={{position:"absolute",left:0,right:0,opacity:0.005,
-            fontFamily:FLUENT_FONT,fontSize:metrics.fontBody,lineHeight:20}}>{inputText()}</Text>
-          <If when={comparison.hovering()}>
-            <Text style={{fontFamily:FLUENT_FONT,fontSize:metrics.fontBody,lineHeight:20,color:colors.textSecondary}}>{contextVisible()?inputText().slice(0,comparison.sourceStart()):""}<Text style={{color:accentColors().text,backgroundColor:colors.subtleFillTertiary}}>{comparison.sentence()}</Text>{contextVisible()?inputText().slice(comparison.sourceStart()+comparison.sentence().length):""}</Text>
-          </If>
+              inputText.set(e.value);
+              schedule(e.value);
+            }}
+            pasteMaxSize={12*1024*1024}
+            onPaste={event => {
+              if (event.tooLarge.length) {transNotice.set("图片超过 12 MB");return;}
+              if (event.files.length || event.uris.length) {
+                replacementSource.set("");
+                void importImage(event.files[0],event.uris[0]);
+              }
+            }}
+            style={{
+              position: "absolute",
+              left: 20,
+              right: 0,
+              top: 12,
+              height: editorHeight(),
+              fontFamily: FLUENT_FONT,
+              fontSize: metrics.fontBody,
+              lineHeight: 20,
+              paddingLeft: 0,
+              paddingRight: 42,
+              paddingTop: 0,
+              paddingBottom: 0,
+              color: comparison.hovering() ? "transparent" : colors.textPrimary,
+              placeholderColor: colors.textSecondary,
+              backgroundColor: "transparent",
+              borderWidth: 0,
+            }}
+          />
+          <View style={{pointerEvents:"none",position:"absolute",left:20,top:12,right:42,height:editorHeight(),overflow:"hidden"}}>
+            <Text onTextLayout={event => {
+              comparison.layout(event);
+              lineCount.set(event.lines.length);
+            }} style={{position:"absolute",left:0,right:0,opacity:0.005,
+              fontFamily:FLUENT_FONT,fontSize:metrics.fontBody,lineHeight:20}}>{inputText()}</Text>
+            <If when={comparison.hovering()}>
+              <Text style={{fontFamily:FLUENT_FONT,fontSize:metrics.fontBody,lineHeight:20,color:colors.textSecondary}}>{contextVisible()?inputText().slice(0,comparison.sourceStart()):""}<Text style={{color:accentColors().text,backgroundColor:colors.subtleFillTertiary}}>{comparison.sentence()}</Text>{contextVisible()?inputText().slice(comparison.sourceStart()+comparison.sentence().length):""}</Text>
+            </If>
+          </View>
         </View>
-        {/* The actions live in the bottom-right corner, stacked vertically:
-            the corner a horizontal top-right pair used to waste. The input's
-            right padding always reserves their column, so text never flows
-            beneath them and nothing jumps when they appear. */}
         <If when={Boolean(inputText())}>
-          <View style={{ position: "absolute", right: 8, bottom: 8, gap: 2 }}>
-            <SpeakerButton label="朗读原文" text={() => inputText()} tag={() => effectiveSource()} />
-            <IconButton
-              name="close"
-              size={13}
-              box={26}
-              accessibilityLabel="清空"
+          <View style={{ position: "absolute", right: 10, top: 9 }}>
+            <IconButton name="close" size={13} box={26} color={colors.textSecondary}
+              accessibilityLabel="清空" tooltip="清空原文"
               onPress={() => {
                 replacementSource.set("");
                 invalidateImage();
@@ -242,17 +244,34 @@ export function TranslatePanel(props: TranslatePanelProps) {
               }}
             />
           </View>
+          <View class="flex-row items-center" style={{ paddingHorizontal: 14, paddingBottom: 7, gap: 4 }}>
+            <SpeakerButton label="朗读原文" text={inputText} tag={effectiveSource} />
+            <View class="flex-1 flex-row items-center">
+              <PhoneticButton control={phonetics} />
+            </View>
+            <If when={canReplace()}>
+              <View role="button" class="flex-row items-center"
+                accessibilityLabel={replacePending() ? "确认替换选区" : "替换选区"}
+                accessibilityHint={replaceHint()} tooltip={replaceHint()} onPress={() => void replace()}
+                style={{ height: 26, gap: 5, paddingHorizontal: 6, borderRadius: 4,
+                  backgroundColor: replacePending() ? colors.subtleFillSecondary : "transparent" }}
+                hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
+                activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
+                focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}>
+                <IconImage name={replacePending() ? "check" : "key-enter"} size={14}
+                  color={replacePending() ? accentColors().text : colors.textSecondary} />
+                <Text style={{ fontSize: 12, color: replacePending() ? accentColors().text : colors.textSecondary }}>
+                  {replacePending() ? "确认替换" : "替换选区"}
+                </Text>
+              </View>
+            </If>
+          </View>
         </If>
         <If when={loading()}>
           <View style={{ position: "absolute", left: 0, right: 0, bottom: -1 }}>
             <FluentProgressBar />
           </View>
         </If>
-        {/* The splitter: a 9px-tall grab strip straddling the bottom
-            hairline, like the sidebar divider of every multi-pane Windows
-            app. It claims vertical drags and resizes the input zone between
-            64 and 300 points; the centered grip pill appears on hover so the
-            affordance reads before the first click. */}
         <If when={!settings().compact}><SplitterInputHeight /></If>
       </View>
 
@@ -263,19 +282,16 @@ export function TranslatePanel(props: TranslatePanelProps) {
         <LanguagePicker
           includeAuto
           subtle
-          value={() => effectiveSource()}
+          accessibilityLabel="选择源语言"
+          value={effectiveSource}
           onSelect={(tag) => {
             fromTag.set(tag);
             if (inputText().trim()) run(inputText());
           }}
         />
-        <PhoneticButton control={phonetics}/>
-        <View class="flex-1" />
-        <WinUISelect subtle accessibilityLabel="翻译动作" minWidth={64} popupWidth={152} items={actions} value={action}
-          onChange={next=>{ action.set(next); if (inputText().trim()) run(inputText()); }} />
         <IconButton
           name="swap"
-          accessibilityLabel="交换语言"
+          accessibilityLabel="交换语言" tooltip="交换语言" color={colors.textSecondary}
           onPress={() => {
             const source = effectiveSource();
             const targetValue = effectiveTarget();
@@ -285,36 +301,26 @@ export function TranslatePanel(props: TranslatePanelProps) {
             if (inputText().trim()) run(inputText());
           }}
         />
-        <View class="flex-1" />
         <LanguagePicker
           includeAuto
           subtle
-          value={() => effectiveTarget()}
+          accessibilityLabel="选择目标语言"
+          value={effectiveTarget}
           onSelect={(tag) => {
             toTag.set(tag);
             if (inputText().trim()) run(inputText());
           }}
         />
+        <View class="flex-1" />
+        <WinUISelect subtle accessibilityLabel="翻译动作" popupWidth={152} items={actions} value={action}
+          onChange={next=>{ action.set(next); if (inputText().trim()) run(inputText()); }} />
       </View>
 
-      <If when={!!phonetics.answer()}>
-        <View class="flex-row items-center" style={{paddingHorizontal:18,paddingBottom:6,gap:8}}>
-          <Text style={{fontSize:11,color:colors.textTertiary}}>AI · IPA</Text>
-          <Text class="flex-1" style={{fontSize:14,color:phonetics.failed()?colors.systemError:colors.textPrimary,userSelect:"text"}}>{phonetics.answer()}</Text>
-          <IconButton name="close" size={12} box={22} accessibilityLabel="关闭音标" onPress={phonetics.close}/>
-        </View>
-      </If>
       <If when={playback()?.state==="error"}>
         <Text accessibilityLiveRegion="polite" style={{color:colors.systemError,fontSize:12,marginHorizontal:14}}>{playback()?.detail}</Text>
       </If>
       <If when={Boolean(storageWarning())}>
         <Text style={{ color: colors.systemError, marginHorizontal: 14 }}>{storageWarning()}</Text>
-      </If>
-      <If when={canReplace()}>
-        <View class="flex-row items-center" style={{paddingHorizontal:14,gap:8}}>
-          <FluentButton small label={replacePending()?"确认替换":"替换选区"} onPress={()=>void replace()}/>
-          <Text style={{fontSize:11,color:colors.textSecondary}}>Ctrl+Shift+Enter · 首个完整译文</Text>
-        </View>
       </If>
       <If when={!settings().incremental}>
         <View style={{ marginHorizontal: 14 }}><FluentButton small accent label="翻译  Shift+Enter" onPress={() => run(inputText())} /></View>
@@ -336,7 +342,7 @@ export function TranslatePanel(props: TranslatePanelProps) {
                   labels at x=20 (12 row padding + 8 subtle-picker inset −
                   the picker's own glyph offset), one continuous margin line
                   down the surface. */}
-              <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 12 }}>
+              <View style={{ paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12 }}>
                 <If when={channelsMissing()}>
                   <Text style={{ fontFamily: FLUENT_FONT, fontSize: metrics.fontBody, color: colors.systemError, lineHeight: 22, userSelect: "text", marginTop: 10 }}>
                     {handle()?.error() ?? "没有可用的翻译渠道"}

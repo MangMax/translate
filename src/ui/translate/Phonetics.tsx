@@ -1,10 +1,10 @@
-import { Text, View, effect, signal } from "nsh";
+import { Scroll, Text, View, effect, signal } from "nsh";
 import { handle, inputText } from "../../core/session";
 import { settings } from "../../settings";
 import { taskModels, resolveTask } from "../../providers/models";
 import { createAiProvider } from "../../providers/ai";
 import { requestOnce } from "../../core/scheduler";
-import { accentColors, colors } from "../common";
+import { FluentSpinner, IconButton, colors } from "../common";
 
 export function phoneticControl() {
   const answer=signal(""), pending=signal(false), failed=signal(false);
@@ -47,12 +47,29 @@ export function phoneticControl() {
   };
   return {choice,answer,pending,failed,close,request};
 }
-export function PhoneticButton(props:{control:ReturnType<typeof phoneticControl>}) {
-  const c=props.control;
+export function PhoneticButton(props: { control: ReturnType<typeof phoneticControl> }) {
+  const c = props.control;
+  const label = () => c.pending() ? "取消生成音标" : "用 AI 生成原文国际音标";
   return <If when={!!c.choice() && !!inputText().trim()}>
-    <View role="button" accessibilityLabel="AI 音标" tooltip="用 AI 生成原文国际音标" onPress={()=>void c.request()}
-      style={{paddingHorizontal:5,paddingVertical:5,borderRadius:4}} hoverStyle={{backgroundColor:colors.subtleFillSecondary}}>
-      <Text style={{fontSize:12,color:c.answer()?accentColors().text:colors.textSecondary}}>{c.pending()?"取消":"音标"}</Text>
-    </View>
+    <If when={!!c.answer()} else={
+      <View role="button" class="flex-row items-center" accessibilityLabel={label()} tooltip={label()}
+        onPress={() => void c.request()}
+        style={{ height: 26, gap: 5, paddingHorizontal: 6, borderRadius: 4 }}
+        hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
+        activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
+        focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}>
+        <If when={c.pending()}><FluentSpinner size={12} /></If>
+        <Text style={{ fontSize: 12, color: colors.textSecondary }}>{c.pending() ? "取消" : "音标"}</Text>
+      </View>
+    }>
+      <Scroll style={{ flexShrink: 1, maxHeight: 60 }} accessibilityLabel="AI 生成的原文音标">
+        <Text accessibilityLiveRegion="polite" tooltip={c.failed() ? "音标生成失败" : "AI 生成的国际音标"}
+          style={{ fontSize: 14, lineHeight: 20, color: c.failed() ? colors.systemError : colors.textSecondary, userSelect: "text" }}>
+          {c.answer()}
+        </Text>
+      </Scroll>
+      <IconButton name="close" size={11} box={24} color={colors.textSecondary}
+        accessibilityLabel="关闭音标" tooltip="关闭音标" onPress={c.close} />
+    </If>
   </If>;
 }
