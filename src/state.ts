@@ -57,6 +57,7 @@ export const capturingHotkey = signal<"selection" | "input" | "screenshot" | "ex
  * surface cannot live inside the select's tree; this signal is the wire
  * between the trigger that opens it and the window that renders it. */
 export interface DropdownItem {
+  capability?: import("./providers/modalities").CapabilityBadge;
   value: string;
   title: string;
   disabled?: boolean;

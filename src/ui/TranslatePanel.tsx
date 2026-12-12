@@ -1,3 +1,6 @@
+import { phoneticControl, PhoneticButton } from "./translate/Phonetics";
+import { alignmentSource } from "./translate/Alignment";
+import { playback } from "../tts";
 import { importImage, invalidateImage } from "../core/images";
 import { replacementSource, transNotice, transSeed } from "../state";
 import { Sys } from "app-native";
@@ -84,6 +87,9 @@ function SplitterInputHeight() {
 }
 
 export function TranslatePanel(props: TranslatePanelProps) {
+  const comparison=alignmentSource();
+  const contextVisible=()=>comparison.sourceStart()>=0 && comparison.fits((settings().compact ? 64 : inputZoneHeight())-20);
+  const phonetics=phoneticControl();
   const replacePending=signal<{original:string;output:string}|null>(null);
   effect(() => { replacementSource(); replacePending.set(null); });
   const answer=()=>handle()?.entries().find(row=>row.status==="done")?.text;
@@ -167,7 +173,7 @@ export function TranslatePanel(props: TranslatePanelProps) {
           is the focus), a hairline at the bottom. Text starts 20px in like
           the palette's search row; the action buttons sit in the row's own
           air, aligned with the first line, never overlapping the text. */}
-      <View style={{ backgroundColor: colors.layerOnAcrylic, borderBottomWidth: 1, borderBottomColor: colors.dividerStroke, position: "relative", zIndex: 1, height: settings().compact ? 64 : inputZoneHeight() }}>
+      <View onMouseMove={comparison.move} onMouseLeave={comparison.leave} style={{ backgroundColor: colors.layerOnAcrylic, borderBottomWidth: 1, borderBottomColor: colors.dividerStroke, position: "relative", zIndex: 1, height: settings().compact ? 64 : inputZoneHeight() }}>
         <Input
           accessibilityLabel="要翻译的文本"
           value={inputText()}
@@ -204,12 +210,19 @@ export function TranslatePanel(props: TranslatePanelProps) {
             paddingRight: 42,
             paddingTop: 0,
             paddingBottom: 0,
-            color: colors.textPrimary,
+            color: comparison.hovering() ? "transparent" : colors.textPrimary,
             placeholderColor: colors.textSecondary,
             backgroundColor: "transparent",
             borderWidth: 0,
           }}
         />
+        <View style={{pointerEvents:"none",position:"absolute",left:20,top:12,right:42,bottom:9,overflow:"hidden"}}>
+          <Text onTextLayout={comparison.layout} style={{position:"absolute",left:0,right:0,opacity:0.005,
+            fontFamily:FLUENT_FONT,fontSize:metrics.fontBody,lineHeight:20}}>{inputText()}</Text>
+          <If when={comparison.hovering()}>
+            <Text style={{fontFamily:FLUENT_FONT,fontSize:metrics.fontBody,lineHeight:20,color:colors.textSecondary}}>{contextVisible()?inputText().slice(0,comparison.sourceStart()):""}<Text style={{color:accentColors().text,backgroundColor:colors.subtleFillTertiary}}>{comparison.sentence()}</Text>{contextVisible()?inputText().slice(comparison.sourceStart()+comparison.sentence().length):""}</Text>
+          </If>
+        </View>
         {/* The actions live in the bottom-right corner, stacked vertically:
             the corner a horizontal top-right pair used to waste. The input's
             right padding always reserves their column, so text never flows
@@ -256,6 +269,7 @@ export function TranslatePanel(props: TranslatePanelProps) {
             if (inputText().trim()) run(inputText());
           }}
         />
+        <PhoneticButton control={phonetics}/>
         <View class="flex-1" />
         <WinUISelect subtle accessibilityLabel="翻译动作" minWidth={64} popupWidth={152} items={actions} value={action}
           onChange={next=>{ action.set(next); if (inputText().trim()) run(inputText()); }} />
@@ -283,6 +297,16 @@ export function TranslatePanel(props: TranslatePanelProps) {
         />
       </View>
 
+      <If when={!!phonetics.answer()}>
+        <View class="flex-row items-center" style={{paddingHorizontal:18,paddingBottom:6,gap:8}}>
+          <Text style={{fontSize:11,color:colors.textTertiary}}>AI · IPA</Text>
+          <Text class="flex-1" style={{fontSize:14,color:phonetics.failed()?colors.systemError:colors.textPrimary,userSelect:"text"}}>{phonetics.answer()}</Text>
+          <IconButton name="close" size={12} box={22} accessibilityLabel="关闭音标" onPress={phonetics.close}/>
+        </View>
+      </If>
+      <If when={playback()?.state==="error"}>
+        <Text accessibilityLiveRegion="polite" style={{color:colors.systemError,fontSize:12,marginHorizontal:14}}>{playback()?.detail}</Text>
+      </If>
       <If when={Boolean(storageWarning())}>
         <Text style={{ color: colors.systemError, marginHorizontal: 14 }}>{storageWarning()}</Text>
       </If>

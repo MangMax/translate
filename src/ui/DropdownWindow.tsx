@@ -1,3 +1,5 @@
+import { ModelBadges } from "./ModelBadges";
+import { describe } from "../providers/modalities";
 // The WinUI ComboBox popup as its own transparent frameless window — the
 // XAML Popup with ShouldConstrainToRootBounds = false (generic.xaml), so the
 // list is never clipped by the owning window's edges, which is exactly the
@@ -151,7 +153,7 @@ export function useDropdownKeys(windowId: string): void {
 }
 
 function DropdownRow(props: {
-  item: { value: string; title: string; disabled?: boolean };
+  item: import("../state").DropdownItem;
   index: number;
   stride: number;
   selected: boolean;
@@ -165,7 +167,8 @@ function DropdownRow(props: {
       ref={props.rowRef}
       role="option"
       accessibilityState={{ selected: props.selected, disabled: Boolean(props.item.disabled) }}
-      accessibilityLabel={props.item.title}
+      accessibilityLabel={props.item.capability ? props.item.title+"，"+describe(props.item.capability) : props.item.title}
+      tooltip={props.item.capability ? props.item.title+" · "+describe(props.item.capability) : undefined}
       onPress={props.item.disabled ? undefined : () => {
         props.onChoose();
       }}
@@ -205,17 +208,19 @@ function DropdownRow(props: {
       ) : null}
       {/* ComboBoxItemThemePadding 11,5,11,7 / MenuFlyoutItemThemePadding
           11,8,11,9 — the stride lands at 37/42 with the 21px line box. */}
-      <View style={{ paddingHorizontal: 11, paddingTop: props.stride === 42 ? 8 : 5, paddingBottom: props.stride === 42 ? 9 : 7, minHeight: props.stride === 42 ? 38 : 33 }}>
+      <View style={{ flex:1, paddingHorizontal: 11, paddingTop: props.stride === 42 ? 8 : 5, paddingBottom: props.stride === 42 ? 9 : 7, minHeight: props.stride === 42 ? 38 : 33 }}>
         <Text
           style={{
             fontFamily: FLUENT_FONT,
             fontSize: 14,
+            numberOfLines:1,
             color: props.item.disabled ? colors.textDisabled : colors.textPrimary,
           }}
         >
           {props.item.title}
         </Text>
       </View>
+      {props.item.capability ? <View style={{paddingRight:12}}><ModelBadges info={props.item.capability} embedded/></View> : null}
     </View>
   );
 }

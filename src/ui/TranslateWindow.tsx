@@ -1,3 +1,4 @@
+import { playback } from "../tts";
 import { panelTarget } from "../core/placement";
 import { historyOpen } from "../core/history";
 import { History } from "./translate/History";
@@ -298,7 +299,7 @@ export function TranslateWindowContent() {
           whole strip is the drag region; buttons exempt themselves. */}
       <View class="flex-row items-center" desktop={{ windowDrag: true }} style={[{ height: 36, paddingLeft: 10, paddingRight: 140 }, motion.style]}>
         <IconImage name="translate" size={16} color={colors.textSecondary} />
-        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textPrimary, marginLeft: 8 }}>翻译</Text>
+        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textPrimary, marginLeft: 8 }}>{playback()?.state==="loading"?"正在合成…":playback()?.state==="playing"?"正在朗读":"翻译"}</Text>
         <View class="flex-1" />
         <View desktop={{ windowDrag: false }} class="flex-row items-center">
           <IconButton name="history" accessibilityLabel="翻译历史" compact active={historyOpen()} onPress={()=>historyOpen.set(!historyOpen())}/>

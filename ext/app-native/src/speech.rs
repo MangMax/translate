@@ -36,3 +36,50 @@ pub fn play(text:String, tag:String, ticket:u32)->Result<String,String>{
 }
 #[cfg(not(windows))]
 pub fn play(_:String,_:String,_:u32)->Result<String,String>{Err("unsupported".into())}
+
+#[cfg(windows)]
+pub fn play_pcm(data: String, rate: u32, ticket: u32) -> Result<String, String> {
+    use base64::Engine;
+    use windows::{core::PSTR, Win32::Media::Audio::*};
+    if !(8000..=48000).contains(&rate) || data.len() > 24 * 1024 * 1024 {
+        return Err("不支持的音频采样率或长度".into());
+    }
+    let mut bytes = base64::engine::general_purpose::STANDARD.decode(data)
+        .map_err(|_| "语音数据无效")?;
+    if bytes.is_empty() || bytes.len() % 2 != 0 {
+        return Err("语音数据不完整".into());
+    }
+    let format = WAVEFORMATEX {
+        wFormatTag: 1, nChannels: 1, nSamplesPerSec: rate, nAvgBytesPerSec: rate * 2,
+        nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0,
+    };
+    let mut header = WAVEHDR {
+        lpData: PSTR(bytes.as_mut_ptr()), dwBufferLength: bytes.len() as u32, ..Default::default()
+    };
+    let size = std::mem::size_of::<WAVEHDR>() as u32;
+    let mut device = HWAVEOUT::default();
+    // The driver owns the header and sample buffer until unprepare succeeds.
+    // The same worker owns both allocations through completion or reset.
+    unsafe {
+        if waveOutOpen(Some(&mut device), WAVE_MAPPER, &format, None, None, CALLBACK_NULL) != 0 {
+            return Err("无法打开音频输出设备".into());
+        }
+        if waveOutPrepareHeader(device, &mut header, size) != 0 {
+            waveOutClose(device);
+            return Err("音频初始化失败".into());
+        }
+        let current = || ticket == GENERATION.load(Ordering::SeqCst);
+        let failed = current() && waveOutWrite(device, &mut header, size) != 0;
+        const WAVERR_STILLPLAYING: u32 = 33;
+        while waveOutUnprepareHeader(device, &mut header, size) == WAVERR_STILLPLAYING {
+            if !current() { waveOutReset(device); }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        waveOutClose(device);
+        if failed { return Err("播放失败，请检查音频输出".into()); }
+    }
+    Ok("ok".into())
+}
+
+#[cfg(not(windows))]
+pub fn play_pcm(_: String, _: u32, _: u32) -> Result<String, String> { Err("unsupported".into()) }

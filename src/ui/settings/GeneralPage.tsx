@@ -2,7 +2,8 @@ import { ocrLanguages } from "../../native";
 import { signal, effect, Text } from "nsh";
 import { colors } from "../common";
 import { storageWarning } from "../../settings";
-import { schemaOf } from "../../providers/catalog";
+import { taskModels, type Purpose } from "../../providers/models";
+import { stopAll } from "../../tts";
 import { handle, resetSession } from "../../core/session";
 import { WinUISelect } from "../common";
 import type { Settings } from "../../settings";
@@ -19,10 +20,37 @@ export function Choice(props: { label: string; value: () => string; choose: (val
   </SettingsCardRow>;
 }
 
+function TaskPicker(props:{use:Purpose; label:string}) {
+  const speech = props.use === "speech";
+  const key = speech ? "speechId" : props.use === "vision" ? "visionId" : "phoneticId";
+  const list = () => taskModels(settings().providers,props.use,settings().localOnly);
+  const defaults = speech ? [["","Windows 系统语音"],["google","Google 在线语音"]] :
+    props.use === "vision" ? [["","使用本机 OCR"]] : [["","关闭"],["auto","首个启用的文本 AI"]];
+  const choices = () => [...defaults,...list().map(m => [m.value,m.label])];
+  const current = () => {
+    const id = settings()[key];
+    if (!id && speech && !settings().localVoice) return "google";
+    return list().find(m=>m.item.id===id && m.info.id===m.item.fields.model)?.value ?? id;
+  };
+  const title = () => {
+    const title=choices().find(row=>row[0]===current())?.[1] ?? "模型不可用，请重选";
+    return title.length>29 ? title.slice(0,26)+"…" : title;
+  };
+  return <SettingsCardRow title={props.label}>
+    <WinUISelect accessibilityLabel={props.label} minWidth={180} popupWidth={420} maxPopupHeight={320}
+      items={choices().map(([value,title])=>({value,title}))} value={current} triggerValue={title}
+      onChange={value=>{
+        if (speech) {
+          stopAll();
+          patchSettings({speechId:value==="google"?"":value,localVoice:value===""});
+        } else patchSettings({[key]:value});
+      }}/>
+  </SettingsCardRow>;
+}
+
 export function GeneralPage() {
   const langs = signal<string[]>([]);
   effect(()=>{void ocrLanguages().then(items=>langs.set(items));});
-  const models=()=>settings().providers.filter(p=>p.enabled && schemaOf(p.kind)?.type==="ai");
   function privacy(update:Partial<Settings>) {
     resetSession();
     handle.set(null);
@@ -52,14 +80,17 @@ export function GeneralPage() {
       <SettingsGroup>
         <HotkeyCard hotkey="selection" icon="keyboard" label="划词翻译" description="选中文字后按下，弹出跟随光标的翻译窗" />
         <HotkeyCard hotkey="input" icon="keyboard" label="输入翻译" description="呼出主窗口输入文本" />
-        <HotkeyCard hotkey="extract" icon="scan-line" label="截图取词" description="仅用 Windows OCR 识别并复制，不发送给翻译渠道" />
+        <HotkeyCard hotkey="extract" icon="scan-line" label="截图取词" description="仅用本机 OCR 识别并复制，不发送给翻译渠道" />
         <HotkeyCard last hotkey="screenshot" icon="camera" label="截图翻译" description="冻结屏幕拖选区域，OCR 后翻译" />
       </SettingsGroup>
       <GroupLabel text="截图识别" />
       <SettingsGroup>
+        <Choice label="本机 OCR 引擎" items={[["tiny","PP-OCRv6 Tiny · 轻量"],["small","PP-OCRv6 Small · 均衡"],["windows","Windows OCR"]]}
+          value={()=>settings().ocrBackend} choose={v=>patchSettings({ocrBackend:v as Settings["ocrBackend"]})}/>
+        <If when={settings().ocrBackend==="windows"}>
         <Choice label="Windows OCR 语言" items={[["auto","系统自动"],...langs().map(tag=>[tag,tag])]} value={()=>settings().ocrLanguage} choose={ocrLanguage=>patchSettings({ocrLanguage})}/>
-        <Choice label="图片文字识别" items={[["","本机 Windows OCR"],...models().map(p=>[p.id,p.name+" · "+(p.fields.model??"")])]}
-          value={()=>settings().visionId} choose={visionId=>patchSettings({visionId})}/>
+        </If>
+        <TaskPicker use="vision" label="图片文字识别" />
         <If when={!!settings().visionId}><Text style={{color:colors.systemCaution,fontSize:12,padding:12}}>已启用视觉 AI。截图只发送框选部分，粘贴或拖入的图片会整张发给所选模型。截图取词仍只使用本机 OCR。</Text></If>
         <ToggleCard
           icon="scan-line"
@@ -74,7 +105,12 @@ export function GeneralPage() {
         <ToggleCard title="纯本地模式" description="仅允许回环地址上的 AI 和 LibreTranslate。使用本地语音，禁用联网图标。请自行确认本机服务不会转发到云端。" value={()=>settings().localOnly} onChange={localOnly=>privacy({localOnly})}/>
         <ToggleCard title="无痕模式" description="不保存新历史、不复用译文缓存、不获取网络图标。翻译仍会使用已启用的渠道。" value={()=>settings().privateMode} onChange={privateMode=>privacy({privateMode})}/>
         <ToggleCard title="自动获取网络图标" description="向 Google 查询渠道域名的图标。无痕及纯本地模式下自动停用。" value={()=>settings().onlineIcons} onChange={onlineIcons=>patchSettings({onlineIcons})}/>
-        <ToggleCard title="使用 Windows 本地语音" description="关闭后使用 Google 在线朗读。无痕及纯本地模式强制使用系统语音。" value={()=>settings().localVoice} onChange={localVoice=>patchSettings({localVoice})}/>
+        <TaskPicker use="speech" label="朗读声音" />
+        <If when={!taskModels(settings().providers,"speech",settings().localOnly).length}>
+          <Text style={{paddingHorizontal:16,paddingVertical:8,fontSize:12,color:colors.textSecondary}}>暂无可合成语音的 AI。需支持文本输入及音频输出，仅支持音频输入的模型不能用于朗读。</Text>
+        </If>
+        <TaskPicker use="phonetic" label="AI 音标" />
+        <Text style={{padding:14,fontSize:12,color:colors.textSecondary}}>获取模型列表后可分别选择。点击在线朗读或音标时会发送文本。无痕及纯本地模式使用系统语音。</Text>
       </SettingsGroup>
       <GroupLabel text="行为" />
       <SettingsGroup>

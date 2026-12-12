@@ -1,6 +1,6 @@
 # Verify the portable build without starting the app or accessing user storage.
 [CmdletBinding()]
-param([string]$Output = (Join-Path $PSScriptRoot '..\.nsh\release-1.1'))
+param([string]$Output = (Join-Path $PSScriptRoot '..\.nsh\release-1.2'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $config = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '..\nsh.json') | ConvertFrom-Json
@@ -18,6 +18,17 @@ $zip = [IO.Compression.ZipFile]::OpenRead($path)
 try {
     $files = @($zip.Entries | Where-Object { $_.Name })
     $expected = @("$name/$name.exe", "$name/nsh/app.json", "$name/nsh/bundle.nshc", "$name/nsh/icon.ico")
+    $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\ext\ocr-worker\models.json') | ConvertFrom-Json
+    $expected += "$name/ocr/yiguang-ocr.exe"
+    foreach ($model in $manifest) {
+        $expected += "$name/ocr/$($model.name)"
+        if ((Get-FileHash -LiteralPath (Join-Path $base "$name/ocr/$($model.name)")).Hash -ne $model.sha256) {
+            throw "Model checksum mismatch"
+        }
+    }
+    foreach ($license in @("LICENSE","NOTICE","amd-win-libm-MIT.txt","dotnet-runtime-MIT.txt","numpy.txt","opencv-calipers.txt","README.md","x86-simd-sort.txt","models.txt")) {
+        $expected += "$name/ocr/licenses/$license"
+    }
     if ($files.Count -ne $expected.Count) { throw 'Unexpected file count in package' }
     foreach ($key in $expected) {
         $entry = $zip.GetEntry($key)

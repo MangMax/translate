@@ -1,0 +1,35 @@
+[CmdletBinding()]
+param([switch]$ReuseRunner)
+$ErrorActionPreference='Stop'
+Push-Location (Join-Path $PSScriptRoot '..')
+try {
+    & ./tools/Build-Ocr.ps1
+    $out = '.nsh/release-1.2'
+    $name = (Get-Content -Raw -Encoding UTF8 nsh.json | ConvertFrom-Json).name
+    if ($ReuseRunner) {
+        # Only use for UI or worker changes with a matching, already packaged Windows host.
+        $hostPath = Get-Item -LiteralPath "$out/$name/$name.exe"
+        $native = @(Get-ChildItem -LiteralPath ext/app-native/src -Recurse -File)
+        $native += Get-Item -LiteralPath ext/app-native/Cargo.toml,ext/app-native/Cargo.lock,nsh.json
+        $changed = $native | Where-Object LastWriteTimeUtc -gt $hostPath.LastWriteTimeUtc
+        if ($changed) {throw 'Native code changed. Build the complete Windows package.'}
+        nsh build --release -o .nsh/quick
+        if ($LASTEXITCODE) {throw 'Cannot build UI'}
+        Copy-Item -LiteralPath .nsh/quick/bundle.nshc -Destination "$out/$name/nsh/bundle.nshc" -Force
+    } else {
+        nsh package --target windows --out $out
+        if ($LASTEXITCODE) {throw 'Cannot package Windows host'}
+    }
+    $folder = "$out/$name/ocr"
+    New-Item -ItemType Directory -Path $folder -Force | Out-Null
+    Copy-Item -Path '.nsh/ocr/*.onnx','.nsh/ocr/yiguang-ocr.exe' -Destination $folder -Force
+    New-Item -ItemType Directory -Path "$folder/licenses" -Force | Out-Null
+    Copy-Item -Path '.nsh/ocr/licenses/*' -Destination "$folder/licenses" -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $staging = Join-Path (Resolve-Path $out) ("package-"+[guid]::NewGuid()+".zip")
+    [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "$out/$name").Path,$staging,[IO.Compression.CompressionLevel]::Optimal,$true)
+    Move-Item -LiteralPath $staging -Destination "$out/$name.zip" -Force
+    $result = & ./tools/Test-Package.ps1 -Output $out
+    $result.SHA256.ToLowerInvariant()+"  $name.zip" | Set-Content -Encoding utf8NoBOM -LiteralPath "$out/$name.zip.sha256"
+    $result
+} finally { Pop-Location }

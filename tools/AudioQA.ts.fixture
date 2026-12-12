@@ -1,0 +1,26 @@
+import { test,expect } from "nsh/test";
+import { DEFAULT_SETTINGS,saveSettings } from "./src/settings";
+import { speak,playback,stopAll } from "./src/tts";
+test("PCM worker plays a synthetic sample, reports progress and stops",async()=>{
+ const prev=globalThis.fetch;
+ const ai={...DEFAULT_SETTINGS.providers[7],enabled:true,fields:{endpoint:"http://127.0.0.1:1/v1",model:"tts-1"}};
+ const samples=new Int16Array(24000);
+ for(let i=0;i<samples.length;i++)samples[i]=Math.round(420*Math.sin(2*Math.PI*330*i/24000)*Math.sin(Math.PI*i/24000));
+ globalThis.fetch=async()=>({ok:true,headers:{get:(k:string)=>k==="content-type"?"audio/pcm":null},arrayBuffer:async()=>samples.buffer} as unknown as Response);
+ try {
+   saveSettings({...DEFAULT_SETTINGS,providers:[ai],speechId:JSON.stringify([ai.id,"tts-1"])});
+   const start=Date.now();
+   const first=speak("test","en",21);
+   await new Promise(r=>setTimeout(r,110));
+   expect(playback()?.state).toBe("playing");
+   expect(playback()?.owner).toBe(21);
+   await first;
+   expect(Date.now()-start).toBeGreaterThan(850);
+   expect(playback()).toBe(null);
+   const next=speak("test","en",22);
+   await new Promise(r=>setTimeout(r,100));
+   stopAll();
+   await next;
+   expect(playback()).toBe(null);
+ }finally{globalThis.fetch=prev;saveSettings(DEFAULT_SETTINGS);}
+});

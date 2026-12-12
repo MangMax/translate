@@ -46,15 +46,20 @@ export function CaptureContent() {
   return (
     <View
       class="flex-1"
-      onStartShouldSetResponder={() => true}
-      onResponderGrant={(e) => {
-        start.set({ x: e.pageX, y: e.pageY });
-        current.set({ x: e.pageX, y: e.pageY });
+      onPressDown={e=>{
+        if (e.clickCount===0) return;
+        start.set(e.pagePosition);
+        current.set(e.pagePosition);
       }}
-      onResponderMove={(e) => {
-        if (start()) current.set({ x: e.pageX, y: e.pageY });
+      onMouseMove={e=>{
+        if (start() && e.pressedButton==="left") current.set(e.pagePosition);
       }}
-      onResponderRelease={() => end(true)}
+      onMouseUp={e=>{
+        if (e.button==="right") { end(false); return; }
+        if (!start() || e.button!=="left") return;
+        current.set(e.pagePosition);
+        end(true);
+      }}
     >
       <Image
         // The fixed-path BMP the capture wrote: the path is the cache key
@@ -64,7 +69,7 @@ export function CaptureContent() {
         // never evicted: each capture leaked a full-screen bitmap (~36 MB).
         src={state.shot.file}
         class="absolute inset-0"
-        style={{ width: "100%", height: "100%", opacity: 1, objectFit: "fill", objectPosition: "top left" }}
+        style={{ width: "100%", height: "100%", pointerEvents:"none", opacity: 1, objectFit: "fill", objectPosition: "top left" }}
       />
       {/* Before a drag the whole screen rests dimmed; once a selection
           exists the dim lifts inside it (snipping-tool style cutout) so the
@@ -95,7 +100,7 @@ export function CaptureContent() {
       <View class="absolute left-0 right-0 items-center" style={{ top: 32, pointerEvents: "none" }}>
         <View style={{ borderRadius: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.flyoutFill, borderWidth: 1, borderColor: colors.flyoutStroke, boxShadow: [{ x: 0, y: 4, blur: 16, color: "rgba(0,0,0,0.4)" }] }}>
           <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary }}>
-            拖选要翻译的区域，Esc 取消
+            {state.copyOnly ? "拖选取词区域，Esc 取消" : "拖选要翻译的区域，Esc 取消"}
           </Text>
         </View>
       </View>

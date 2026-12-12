@@ -1,8 +1,8 @@
-import { ReadingText } from "./ReadingText";
+import { AlignedText } from "./Alignment";
 import { Clipboard, Easing, Text, View, createAnimatedValue, effect, signal } from "nsh";
 import { type ChannelEntry } from "../../engine";
 import { settings, patchSettings } from "../../settings";
-import { speak, stopAll, ttsActive } from "../../tts";
+import { speak, stopAll, playback } from "../../tts";
 import { ExpanderChevron, FluentSpinner, IconImage, accentColors, colors, metrics, FLUENT_FONT } from "../common";
 import { providerWebsite, ProviderIcon } from "../providerIcons";
 import { handle, inputText, run } from "../../core/session";
@@ -56,40 +56,33 @@ function CopyAction(props: { text: () => string; iconOnly?: boolean }) {
   );
 }
 
-/** A speaker button: press speaks, press again stops. The icon flips to the
- * muted shape while anything plays, in accent when this very press started
- * it — the only feedback a one-shot button can give. */
+let nextSpeaker = 0;
 export function SpeakerButton(props: { text: () => string; tag: () => string; label: string; small?: boolean }) {
+  const owner = ++nextSpeaker;
   const size = props.small ? 22 : 26;
-  const active = () => ttsActive();
-  return (
-    <View
-      role="button"
-      accessibilityLabel={props.label}
+  const active = () => playback()?.owner===owner && playback()?.state!=="error";
+  const loading = () => active() && playback()?.state==="loading";
+  const title = () => active() ? (loading() ? "正在合成，点击取消" : "正在"+props.label+"，点击停止") : props.label;
+  return <View role="button" accessibilityLabel={title()} tooltip={active() ? title()+" · "+playback()?.detail : title()}
       onPress={() => {
-        const text = props.text().trim();
-        if (active()) {
-          stopAll();
-          return;
-        }
-        if (!text) return;
+        if (active()) { stopAll(); return; }
         const tag = props.tag();
-        void speak(text, tag === "auto" ? "en" : tag);
+        void speak(props.text().trim(), tag === "auto" ? "en" : tag, owner);
       }}
-      class="items-center justify-center"
-      style={{
-        width: size,
-        height: size,
-        borderRadius: 4,
-        transitionProperty: "background-color",
-        transitionDuration: "83ms",
-      }}
-      hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
-      activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
-    >
-      <IconImage name={active() ? "speaker-mute" : "speaker"} size={props.small ? 14 : 15} color={active() ? accentColors().defaultFill : colors.textSecondary} />
-    </View>
-  );
+      class="flex-row items-center justify-center"
+      style={{ minWidth:size, height:size, borderRadius:4, gap:4,
+        backgroundColor:active()?colors.subtleFillSecondary:"transparent" }}
+      hoverStyle={{backgroundColor:colors.subtleFillSecondary}}
+      activeStyle={{backgroundColor:colors.subtleFillTertiary}}>
+      <If when={active()} else={<IconImage name="speaker" size={props.small?14:15} color={colors.textSecondary}/>}>
+        <If when={loading()} else={<View style={{width:10,height:10,borderRadius:2,backgroundColor:accentColors().text}}/>}>
+          <FluentSpinner size={13}/>
+        </If>
+        <If when={props.small}>
+          <Text style={{color:accentColors().text,fontSize:12,paddingRight:4}}>{loading()?"合成中":"朗读中"}</Text>
+        </If>
+      </If>
+    </View>;
 }
 
 /** One channel card: brand icon and name in the header, the channel's own
@@ -112,7 +105,6 @@ export function ChannelRow(props: { entry: () => ChannelEntry }) {
   const entry = props.entry;
   const hovered = signal(false);
   const pressed = signal(false);
-  const pairsOn = signal(false);
   const more = signal(false);
   const bilingual = () => inputText() + "\n\n" + entry().text;
   const instance = () => settings().providers.find((item) => item.id === entry().id);
@@ -180,8 +172,6 @@ export function ChannelRow(props: { entry: () => ChannelEntry }) {
     else collapse();
   });
 
-  const pairs = () => entry().sentences;
-  const showPairs = () => pairsOn() && pairs() && pairs()!.length > 1;
   return (
     <View
       class="@container"
@@ -274,59 +264,17 @@ export function ChannelRow(props: { entry: () => ChannelEntry }) {
             when={entry().status === "error"}
             else={
               <View>
-                <If
-                  when={Boolean(showPairs())}
-                  else={
-                    <ReadingText text={()=>entry().text} done={()=>entry().status==="done"}/>
-                  }
-                >
-                  {/* The sentence-aligned view: source over target, the
-                      target dimmer — the eye scans the source it knows and
-                      drops to the translation when it needs it. */}
-                  <View style={{ marginTop: 4 }}>
-                    <Each of={pairs() ?? []} key={(pair: { source: string; target: string }) => pair.source + "" + pair.target}>
-                      {(pair: () => { source: string; target: string }) => (
-                        <View style={{ marginBottom: 12 }}>
-                          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13.5, color: colors.textPrimary, lineHeight: 20, userSelect: "text" }}>{pair().source}</Text>
-                          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textSecondary, lineHeight: 19, marginTop: 1, userSelect: "text" }}>{pair().target}</Text>
-                        </View>
-                      )}
-                    </Each>
-                  </View>
-                </If>
+                <AlignedText entry={entry}/>
                 <If when={Boolean(entry().romanization)}>
                   <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12.5, color: colors.textSecondary, lineHeight: 18, marginTop: 8, userSelect: "text" }}>{entry().romanization ?? ""}</Text>
                 </If>
                 <If when={Boolean(entry().sourceRomanization)}>
                   <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textTertiary, lineHeight: 17, marginTop: 4, userSelect: "text" }}>{`原文读音 ${entry().sourceRomanization ?? ""}`}</Text>
                 </If>
-                {/* The row's own actions: speak its words, flip to the
-                    sentence-by-sentence reading when segments aligned. */}
+                {/* Only completed results can be spoken or copied. */}
                 <If when={entry().status === "done"}>
                 <View class="flex-row items-center" style={{ marginTop: 6, marginLeft: -6, gap: 2 }}>
                   <SpeakerButton small label="朗读译文" text={() => entry().text} tag={() => handle()?.target() ?? "en"} />
-                  <If when={Boolean(pairs() && pairs()!.length > 1)}>
-                  <View
-                    role="button"
-                    accessibilityLabel="逐句对照"
-                    accessibilityState={pairsOn() ? { pressed: true } : undefined}
-                    onPress={() => pairsOn.set(!pairsOn())}
-                    class="flex-row items-center justify-center"
-                    style={{
-                      height: 22,
-                      paddingHorizontal: 7,
-                      borderRadius: 4,
-                      backgroundColor: pairsOn() ? colors.subtleFillSecondary : "transparent",
-                      transitionProperty: "background-color",
-                      transitionDuration: "83ms",
-                    }}
-                    hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
-                    activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
-                  >
-                    <IconImage name="columns" size={13} color={pairsOn() ? accentColors().defaultFill : colors.textSecondary} />
-                    <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: pairsOn() ? accentColors().defaultFill : colors.textSecondary, marginLeft: 4 }}>对照</Text>
-                    </View>
-                  </If>
                   <View role="button" accessibilityLabel={entry().name+"更多操作"} accessibilityState={{expanded:more()}}
                     onPress={()=>more.set(!more())} style={{paddingHorizontal:8,paddingVertical:4}}>
                     <Text style={{fontSize:12,color:colors.textSecondary}}>更多</Text>

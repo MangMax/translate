@@ -1,3 +1,4 @@
+import { textModel } from "./models";
 import { isLoopback } from "../core/network";
 // The provider registry: every channel the app knows, keyed by instance id.
 // Web and keyed channels are the catalog's singletons; AI channels are
@@ -64,5 +65,6 @@ export function providerById(id: string): Provider | undefined {
 /** The priority order: enabled, ready instances in array order. Every one
  * queries in parallel; the first success in this order answers. */
 export function orderedProviders(): Provider[] {
-  return allProviders().filter((provider) => provider.instance?.enabled === true && provider.ready());
+  return allProviders().filter((provider) => provider.instance?.enabled === true && provider.ready() &&
+    (schemaOf(provider.instance.kind)?.type !== "ai" || textModel(provider.instance)));
 }

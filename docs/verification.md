@@ -1,4 +1,47 @@
-# 译光 1.1.0 · Windows 构建 2 验证记录
+# 译光 1.2.0 · Windows 构建 3 验证记录
+
+基线为 `feb7007`。在本机退出旧版后启动便携包，确认只有一个翻译进程在运行，原快捷键仍可用。`nsh check` 通过，Rust 检查和构建仍有警告。`nsh test` 通过 71 项。用 `./tools/Package-Windows.ps1` 构建，最后一次仅更新框选界面，使用 `-ReuseRunner` 复用同版原生宿主。`./tools/Test-Package.ps1` 已核对版本、清单与 18 个文件的 SHA-256。
+
+## 本机 OCR 选型
+
+参考 [Snow Shot 的 OCR 实现说明](https://github.com/mg-chao/snow-shot/blob/907f3c692a009c0b0f600b685f34107ee40668c8/snow_shot/packaging/ocr-models.md)。Snow Shot 默认使用 PP-OCRv6 Small。译光采用同一推理库 simd-paddle-ocr-rs 和 Tiny、Small 两套 ONNX 模型，固定版本并校验哈希。独立 CPU 进程按需启动，空闲约 90 秒退出。默认 Tiny，保留已手选 Windows 语言的配置。
+
+用微软雅黑合成 10 张 12–20 像素的深浅底中英文样图，含价格、时间、版本号和快捷键。对识别结果和原文做 NFKC 规范化，删除空白后按编辑距离计错，共 220 个字符。以下是模拟截图放大后的一次本机结果，耗时为预热后的识别中位数，不含框选和翻译。
+
+| 引擎 | 全文匹配 | 字符错误率 | 耗时 |
+| --- | --- | --- | --- |
+| Windows 自动语言 | 3/10 | 10.45% | 63.5 ms |
+| PP-OCRv6 Tiny | 10/10 | 0% | 84.2 ms |
+| PP-OCRv6 Small | 10/10 | 0% | 205.1 ms |
+
+同次原尺寸样图上 Tiny 和 Small 首次调用分别为 84.8 ms、280.6 ms。测试期间机器有其他构建负载。样本不覆盖照片、复杂排版或通用场景。实机按 Ctrl+Alt+S 框选两行混排文字，修复拖动停在起点的问题后，松开鼠标能提交，识别出版本号 1.2.0 和 18.5% 并进入翻译。英文标点和数字前的部分空格丢失，以上指标不反映空格错误。截图临时文件已释放。
+
+在项目根目录准备 Python、Pillow、微软雅黑和 OCR 组件后，可用 PowerShell 复测。生成的测试只在本地运行。
+
+```powershell
+./tools/Build-Ocr.ps1
+python tools/ocr-bench.py make
+if ($LASTEXITCODE) { throw 'Cannot generate OCR test' }
+try {
+    nsh test *> .nsh/bench.log
+    if ($LASTEXITCODE) { throw 'See .nsh/bench.log' }
+    python tools/ocr-bench.py score
+} finally {
+    Remove-Item -LiteralPath ./LocalOcrBench.test.ts
+}
+```
+
+## 实机交互与验证边界
+
+- 本地朗读的 Windows 音频会话有信号，只有发起朗读的按钮切换到停止状态。额外用 `tools/AudioQA.ts.fixture` 的模拟响应验证 PCM 播放和停止。当前渠道返回的 39 个模型中有 4 个声明音频输入，无明确音频输出，未实测在线语音合成。
+- 鼠标悬停原文或译文时可看到对应高亮。缺少明确分段且两侧句数不同时跳过自动配对。
+- 已实测获取模型列表、打开视觉模型选项和生成 AI 音标。Windows UI Automation 能读出模型名、输入、输出和能力待确认等文字。未逐一验证读屏软件。视觉请求以模拟接口验证，未将桌面截图上传给视觉模型。
+
+---
+
+# 历史记录 · 译光 1.1.0 · Windows 构建 2
+
+以下内容及命令对应旧版代码。当前构建请使用上面的 1.2 步骤。
 
 本次按五个阶段在本地实施并自审。基线提交为 `13f502e`。原工作区中的参考仓库不参与构建。应用使用原有标识 `com.yiguang.app`，发布目录独立于正在运行的旧版。
 

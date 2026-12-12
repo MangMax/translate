@@ -1,3 +1,5 @@
+import { ModelBadges } from "../ModelBadges";
+import { catalogFor } from "../../providers/models";
 import { instanceProvider } from "../../providers";
 import { requestOnce } from "../../core/scheduler";
 import { Easing, Text, View, signal } from "nsh";
@@ -97,15 +99,18 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
   // AI model listing, fetched on demand into this row's own signals — the
   // keyed row lives as long as the instance does, so the list survives
   // configuration patches.
-  const models = signal<ModelInfo[]>([]);
+  const models = () => item().fields.modelCatalog ? catalogFor(item()) : [];
   const fetchState = signal<"idle" | "loading" | "done" | "error">("idle");
   const fetchError = signal("");
   const loadModels = async () => {
     fetchState.set("loading");
     fetchError.set("");
     try {
-      const list = await fetchModelList(item());
-      models.set(list);
+      const before = item();
+      const list = await fetchModelList(before);
+      if (item().fields.endpoint !== before.fields.endpoint || item().fields.apiKey !== before.fields.apiKey ||
+          item().format !== before.format) { fetchState.set("idle"); return; }
+      if (list.length) patchProviderField(item().id, "modelCatalog", JSON.stringify(list));
       fetchState.set("done");
       if (list.length === 0) {
         fetchState.set("error");
@@ -124,7 +129,7 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
     const known = models().find((entry) => entry.id === model) ?? inferCapabilities(model);
     const parts: string[] = [];
     if (known.contextTokens) parts.push(`上下文 ${Math.round(known.contextTokens / 1024)}K tokens`);
-    if (known.inputModalities.includes("image")) parts.push("支持图像输入");
+
     if (known.reasoning === true) parts.push("推理模型");
     else if (known.reasoning === "optional") parts.push("可调推理");
     return parts.join(" · ");
@@ -324,16 +329,25 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
               <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginRight: 12 }}>选择模型</Text>
               <WinUISelect
                 minWidth={230}
-                popupWidth={280}
+                popupWidth={490}
                 maxPopupHeight={320}
                 accessibilityLabel="选择模型"
-                items={models().map((entry) => ({ value: entry.id, title: entry.name === entry.id ? entry.id : `${entry.name}（${entry.id}）` }))}
+                triggerValue={() => item().fields.model || "选择模型"}
+                items={models().map((entry) => ({ value: entry.id, title: entry.id, capability:entry }))}
                 value={() => item().fields.model ?? ""}
                 onChange={(value) => patchProviderField(item().id, "model", value)}
               />
             </View>
           </If>
-          <If when={Boolean(capabilityText())}>{captionRow("模型能力", capabilityText)}</If>
+          <If when={schema?.type==="ai" && !!item().fields.model}>
+            <View class="flex-row items-center justify-between" style={{paddingLeft:58,paddingRight:44,minHeight:48}}>
+              <Text style={{fontSize:13,color:colors.textPrimary}}>模型能力</Text>
+              <View class="flex-row items-center" style={{gap:12}}>
+                <ModelBadges info={catalogFor(item()).find(m=>m.id===item().fields.model) ?? inferCapabilities(item().fields.model ?? "")}/>
+                <Text style={{fontSize:12,color:colors.textSecondary}}>{capabilityText()}</Text>
+              </View>
+            </View>
+          </If>
           {schema?.type === "ai"
             ? captionRow("接口格式", () => AI_FORMAT_NAMES[item().format ?? "openai"] ?? (item().format ?? "openai"))
             : null}

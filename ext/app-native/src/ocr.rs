@@ -1,6 +1,9 @@
 use super::*;
 
 pub(super) fn ocr_impl(png: &str, lang: &str) -> Result<String, String> {
+    if let Some(size) = lang.strip_prefix("paddle:") {
+        return super::local_ocr::recognize(png, size);
+    }
     #[cfg(windows)]
     {
         return windows_ocr(png, lang);

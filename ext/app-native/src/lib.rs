@@ -9,6 +9,7 @@ use nsh_core::prelude::*;
 use serde_json::json;
 
 mod plugins;
+mod local_ocr;
 mod ocr;
 use ocr::*;
 mod capture;
@@ -37,6 +38,10 @@ impl Sys {
     /// Stops any previous SAPI utterance and returns the next generation.
     pub fn stop_speech() -> u32 {
         speech::GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst).wrapping_add(1)
+    }
+    /// Play mono signed 16-bit PCM without writing synthesized speech to disk.
+    pub async fn play_pcm(data: String, rate: u32, ticket: u32) -> Result<String, String> {
+        blocking(move || speech::play_pcm(data, rate, ticket)).await.map_err(|e|e.to_string())?
     }
     /// Speaks locally in a worker thread.
     pub async fn speak_local(text: String, tag: String, ticket:u32) -> Result<String,String> {

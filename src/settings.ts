@@ -63,7 +63,10 @@ export interface Settings {
   historyDays: number;
   localVoice: boolean;
   visionId: string;
+  speechId: string;
+  phoneticId: string;
   ocrLanguage: string;
+  ocrBackend: "windows"|"tiny"|"small";
   ocrLineBreaks: boolean;
   theme: "system" | "light" | "dark";
   /** Translation panel width in points; the user resizes the framed window
@@ -125,7 +128,10 @@ export const DEFAULT_SETTINGS: Settings = {
   historyDays: 30,
   localVoice: true,
   visionId: "",
+  speechId: "",
+  phoneticId: "auto",
   ocrLanguage: "auto",
+  ocrBackend: "tiny",
   ocrLineBreaks: true,
   theme: "system",
   panelWidth: 560,
@@ -272,6 +278,7 @@ export async function decodeSettings(raw: string): Promise<Settings> {
   const merged: Settings = {
     ...DEFAULT_SETTINGS,
     ...parsed,
+    ocrBackend: parsed.ocrBackend ?? (parsed.ocrLanguage && parsed.ocrLanguage!=="auto" ? "windows" : DEFAULT_SETTINGS.ocrBackend),
     providers,
     hotkeys: { ...DEFAULT_SETTINGS.hotkeys, ...(parsed.hotkeys ?? {}) },
   };
@@ -328,7 +335,7 @@ export function patchProvider(id: string, patch: Partial<ProviderInstance>): voi
 }
 
 export function patchProviderField(id: string, key: string, value: string): void {
-  const next = settings().providers.map((item) => (item.id === id ? { ...item, fields: { ...item.fields, [key]: value } } : item));
+  const next = settings().providers.map((item) => (item.id === id ? { ...item, fields: { ...item.fields, ...(["endpoint", "apiKey"].includes(key) ? { modelCatalog: "" } : {}), [key]: value } } : item));
   saveSettings({ ...settings(), providers: next });
 }
 

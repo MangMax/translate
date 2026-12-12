@@ -245,6 +245,9 @@ export interface ModelInfo {
   contextTokens?: number;
   outputTokens?: number;
   inputModalities: string[];
+  outputModalities: string[];
+  evidence: "reported" | "inferred" | "unknown";
+  unreportedOutput?: boolean;
   reasoning?: boolean | "optional";
   streaming: boolean;
 }
@@ -276,7 +279,14 @@ const KNOWN_MODELS: Array<{ match: string; info: Partial<ModelInfo> }> = [
 
 export function inferCapabilities(id: string, base?: Partial<ModelInfo>): ModelInfo {
   const lower = id.toLowerCase();
-  const known = KNOWN_MODELS.find((entry) => lower.includes(entry.match));
+  const known = KNOWN_MODELS.find(entry => lower.split("/").pop()?.startsWith(entry.match));
+  const tts = /(?:^|[-_/])tts(?:$|[-_])|text-to-speech/.test(lower);
+  const speechIn = /whisper|transcrib|speech-to-text/.test(lower);
+  const audio = /^(?:gpt-audio|gpt-4o(?:-mini)?-audio)/.test(lower.split("/").pop()!);
+  const other = /embedding|rerank|moderation|dall-e|gpt-image|realtime/.test(lower);
+  const inputs = tts ? ["text"] : speechIn ? ["audio"] : audio ? ["text","audio"] :
+    other ? [] : known?.info.inputModalities;
+  const outputs = tts ? ["audio"] : audio ? ["text","audio"] : other ? [] : ["text"];
   const reasoningKeywords = ["o1", "o3", "o4", "reasoner", "thinking", "r1"];
   const reasoning = known?.info.reasoning ?? (reasoningKeywords.some((word) => lower.includes(word)) ? true : undefined);
   return {
@@ -284,10 +294,35 @@ export function inferCapabilities(id: string, base?: Partial<ModelInfo>): ModelI
     name: base?.name ?? id,
     contextTokens: base?.contextTokens ?? known?.info.contextTokens,
     outputTokens: base?.outputTokens,
-    inputModalities: base?.inputModalities ?? known?.info.inputModalities ?? ["text"],
+    inputModalities: base?.inputModalities ?? inputs ?? ["text"],
+    outputModalities: base?.outputModalities ?? outputs,
+    evidence: base?.inputModalities || base?.outputModalities ? "reported" : inputs ? "inferred" : "unknown",
+    unreportedOutput: !!base?.inputModalities && !base?.outputModalities,
     reasoning,
     streaming: true,
   };
+}
+
+function modalities(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || !raw.length) return undefined;
+  return [...new Set(raw.map(value => String(value).toLowerCase().replace(/^speech$/, "audio").replace(/^vision$/, "image")))];
+}
+
+export function readModel(item: any, id: string): ModelInfo {
+  const meta = item.architecture ?? item;
+  const mode = typeof meta.modality === "string" ? meta.modality.split("->") : [];
+  const caps = item.capabilities ?? {};
+  const input = modalities(item.modalities?.input ?? meta.input_modalities ?? item.inputModalities ?? item.input_modalities ??
+    caps.input_modalities ?? item.supportedInputModalities ?? mode[0]?.split("+"));
+  const output = modalities(item.modalities?.output ?? meta.output_modalities ?? item.outputModalities ?? item.output_modalities ??
+    caps.output_modalities ?? item.supportedOutputModalities ?? mode[1]?.split("+"));
+  return inferCapabilities(id, {
+    name: String(item.displayName ?? item.display_name ?? item.name ?? id),
+    inputModalities: input ?? (caps.vision === true || caps.image_input === true ? ["text","image"] : undefined),
+    outputModalities: output ?? (caps.audio_output === true ? ["audio"] : undefined),
+    contextTokens: item.inputTokenLimit ?? item.context_length,
+    outputTokens: item.outputTokenLimit ?? item.max_output_tokens,
+  });
 }
 
 export async function fetchModelList(instance: ProviderInstance): Promise<ModelInfo[]> {
@@ -308,10 +343,9 @@ export async function fetchModelList(instance: ProviderInstance): Promise<ModelI
     const data = await response.json();
     const list = Array.isArray(data?.data) ? data.data : [];
     return list
-      .map((item: any) => String(item?.id ?? ""))
-      .filter(Boolean)
-      .sort()
-      .map((id: string) => inferCapabilities(id));
+      .filter((item: any) => item?.id)
+      .map((item: any) => readModel(item, String(item.id)))
+      .sort((a: ModelInfo, b: ModelInfo) => a.id.localeCompare(b.id));
   }
   if (format === "anthropic") {
     const base = trimSlash(endpoint);
@@ -326,7 +360,7 @@ export async function fetchModelList(instance: ProviderInstance): Promise<ModelI
     const data = await response.json();
     const list = Array.isArray(data?.data) ? data.data : [];
     return list
-      .map((item: any) => inferCapabilities(String(item?.id ?? ""), { name: String(item?.display_name ?? item?.id ?? "") }))
+      .map((item: any) => readModel(item, String(item?.id ?? "")))
       .filter((info: ModelInfo) => Boolean(info.id));
   }
   const root = googleBase(endpoint);
@@ -341,12 +375,7 @@ export async function fetchModelList(instance: ProviderInstance): Promise<ModelI
     .filter((item: any) => Array.isArray(item?.supportedGenerationMethods) && item.supportedGenerationMethods.includes("generateContent"))
     .map((item: any) => {
       const id = String(item?.name ?? "").replace(/^models\//, "");
-      return inferCapabilities(id, {
-        name: String(item?.displayName ?? id),
-        contextTokens: typeof item?.inputTokenLimit === "number" ? item.inputTokenLimit : undefined,
-        outputTokens: typeof item?.outputTokenLimit === "number" ? item.outputTokenLimit : undefined,
-        inputModalities: ["text", "image", "audio", "video"],
-      });
+      return readModel(item, id);
     })
     .filter((info: ModelInfo) => Boolean(info.id));
 }

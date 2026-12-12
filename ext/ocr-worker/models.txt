@@ -1,0 +1,9 @@
+PaddleOCR PP-OCRv6 detector and recognizer, Tiny and Small
+Copyright PaddlePaddle Authors. Distributed under the Apache License, Version 2.0.
+https://github.com/PaddlePaddle/PaddleOCR
+https://www.modelscope.cn/models/mgchao/SnowShotOCR
+ONNX file hashes match Snow Shot 1.7.9. Recognition uses the embedded character dictionaries.
+
+simd-paddle-ocr-rs
+https://github.com/mg-chao/simd-paddle-ocr-rs/tree/3a9d9215c132d5a9f9a0232e7f8fec659e7dd5a3
+See LICENSE and NOTICE in this directory for inference library attribution.

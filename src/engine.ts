@@ -87,7 +87,7 @@ export function translate(options: TranslateOptions, available = orderedProvider
     const p = channels[index];
     if (disposed || !p || running.has(p.id) || rows[index]?.id !== p.id) return;
     const from = source(), to = target(), when = Date.now();
-    const identity = p.instance && { ...p.instance, icon: undefined, name: undefined };
+    const identity = p.instance && { ...p.instance, fields: {...p.instance.fields, modelCatalog:undefined}, icon: undefined, name: undefined };
     const key = JSON.stringify([p.id, identity, text, from, to, options.action,
       options.action === "custom" ? prefs.customAction : undefined,
       p.instance && schemaOf(p.instance.kind)?.type === "ai" ? prefs.glossary : undefined,

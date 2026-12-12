@@ -22,7 +22,7 @@ import { IconImage } from "./Buttons";
  * screen edge. */
 let selectTokenCounter = 0;
 export function WinUISelect(props: {
-  items: { value: string; title: string; disabled?: boolean }[];
+  items: import("../../state").DropdownItem[];
   value: () => string;
   onChange: (value: string) => void;
   minWidth?: number;
