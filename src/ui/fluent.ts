@@ -5,7 +5,7 @@
 // The accent comes live from the user's system palette through the Rust
 // extension; the dark theme maps AccentFillColorDefault to
 // SystemAccentColorLight2 and accent text to Light3.
-import { signal } from "nsh";
+import { signal, colorScheme } from "nsh";
 import { Sys } from "app-native";
 
 export const FLUENT_FONT = "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif";
@@ -49,7 +49,7 @@ try {
 
 /** WinUI dark theme colors — exact XAML values, color #AARRGGBB converted to
  * rgba(r,g,b,a/255). */
-export const colors = {
+const dark = {
   // Text
   textPrimary: "#FFFFFF",
   textSecondary: "rgba(255,255,255,0.773)",
@@ -119,10 +119,27 @@ export const colors = {
   layerOnAcrylic: "rgba(32,32,32,0.31)",
 };
 
+const light: typeof dark = {
+  ...dark,
+  textPrimary:"#191919",textSecondary:"#505050",textTertiary:"#666666",textDisabled:"#929292",
+  textOnAccent:"#FFFFFF",textOnAccentSecondary:"#EDEDED",controlFill:"#FFFFFFB3",controlFillHover:"#FFFFFF88",
+  controlFillPressed:"#F5F5F588",controlFillDisabled:"#FFFFFF55",controlInputFill:"#FFFFFFBF",controlInputActive:"#FFFFFF",
+  controlStrongFill:"#656565",controlStrongFillDisabled:"#A0A0A0",controlSolid:"#F4F4F4",controlAltFill:"#0000000A",
+  controlAltFillHover:"#0000000F",controlAltFillPressed:"#00000015",controlStroke:"#00000018",controlStrokeSecondary:"#00000033",
+  controlStrokeStrong:"#00000072",cardStroke:"#00000014",dividerStroke:"#00000019",focusOuter:"#121212",focusInner:"#FFFFFF",
+  layerFill:"#FFFFFF60",solidBase:"#F3F3F3",solidSecondary:"#EEEEEE",solidTertiary:"#F9F9F9",solidQuarternary:"#FCFCFC",
+  cardFill:"#FFFFFFBA",cardFillSecondary:"#FFFFFF80",subtleFillSecondary:"#0000000A",subtleFillTertiary:"#00000006",
+  subtleHover:"#0000000C",subtlePressed:"#00000010",flyoutFill:"#FAFAFA",acrylicInApp:"#FAFAFADF",
+  systemError:"#B00020",systemCaution:"#835600",systemSuccess:"#136B32",systemErrorBackground:"#FDE7E9",systemCautionBackground:"#FFF4CE",layerOnAcrylic:"#FFFFFF70",
+};
+export const colors: typeof dark = Object.defineProperties({} as typeof dark,
+  Object.fromEntries(Object.keys(dark).map(k=>[k,{enumerable:true,get:()=> (colorScheme()==="light"?light:dark)[k as keyof typeof dark]}])));
+
 /** The accent ramp resolved for the dark theme: fills ride Light2 (hover and
  * pressed fade it by 10/20% per the XAML), text rides Light3. */
 export function accentColors() {
   const palette = accent();
+  if (colorScheme()==="light") return {defaultFill:palette.dark1,hoverFill:palette.dark1+"E6",pressedFill:palette.dark1+"CC",disabledFill:"#AAAAAA",text:palette.dark2};
   return {
     defaultFill: palette.light2,
     hoverFill: palette.light2 + "E6",

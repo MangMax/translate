@@ -1,11 +1,12 @@
+import { loadHistory, flushHistory } from "./src/core/history";
 // 翻译 — entry. Declares the app's windows, the tray icon and the global
 // shortcuts; all windows render from this one engine and share its signals.
-import { effect, mount, untracked } from "nsh";
+import { effect, mount, setColorScheme, untracked } from "nsh";
 import { Application, GlobalShortcut, Tray, Window } from "nsh/desktop";
-import { restoreCaptureHiddenWindows, screenshotTranslate, selectionTranslate, showInputWindow } from "./src/flows";
+import { finishCapture, screenshotTranslate, selectionTranslate, showInputWindow } from "./src/flows";
 import { scheduleMemoryTrim, suppressZombieShells } from "./src/native";
 import { scanPlugins } from "./src/plugins/runtime";
-import { loadSettings, settings, settingsLoaded } from "./src/settings";
+import { flushSettings, settingsAvailable, loadSettings, settings, settingsLoaded } from "./src/settings";
 import { capture, capturingHotkey, hotkeyErrors, settingsOpen, transOpen, transPinned, transPlacement } from "./src/state";
 import { CaptureContent } from "./src/ui/CaptureContent";
 import { DropdownWindowHost } from "./src/ui/DropdownWindow";
@@ -15,16 +16,24 @@ import { TRAY_ICON_SVG } from "./src/trayIcon";
 
 /** Registers the configured global hotkeys, re-registering on edits. */
 function useGlobalShortcuts(): void {
+  let previous = "";
+  let revision = 0;
   effect(() => {
     if (!settingsLoaded()) return;
     // While the capture dialog listens for a combo, the global hotkeys
     // must not fire — Ctrl+Alt+A in the dialog is input, not a command.
     // Reading the signal re-runs the effect when capture opens/closes.
     if (capturingHotkey()) {
+      previous = "";
+      revision++;
       GlobalShortcut.unregisterAll();
       return;
     }
     const hotkeys = settings().hotkeys;
+    const signature = JSON.stringify(hotkeys);
+    if (signature === previous) return;
+    previous = signature;
+    const ticket = ++revision;
     GlobalShortcut.unregisterAll();
     const failures: Record<string, string> = {};
     hotkeyErrors.set({});
@@ -32,6 +41,7 @@ function useGlobalShortcuts(): void {
       if (!keystroke.trim()) return;
       void GlobalShortcut.register(keystroke, action)
         .then((ok) => {
+          if (ticket !== revision) return;
           if (!ok) {
             console.warn(`global shortcut unavailable: ${keystroke} (${label})`);
             failures[label] = keystroke;
@@ -39,6 +49,7 @@ function useGlobalShortcuts(): void {
           }
         })
         .catch((error) => {
+          if (ticket !== revision) return;
           console.warn(`invalid shortcut ${keystroke}`, error);
           failures[label] = keystroke;
           hotkeyErrors.set({ ...failures });
@@ -46,6 +57,7 @@ function useGlobalShortcuts(): void {
     };
     register(hotkeys.selection, () => void selectionTranslate(), "划词翻译");
     register(hotkeys.input, () => showInputWindow(), "输入翻译");
+    register(hotkeys.extract, () => void screenshotTranslate(true), "截图取词");
     register(hotkeys.screenshot, () => void screenshotTranslate(), "截图翻译");
   });
 }
@@ -59,6 +71,7 @@ function useTray(): void {
       menu: [
         { label: "输入翻译", onSelect: () => showInputWindow() },
         { label: "划词翻译", onSelect: () => void selectionTranslate() },
+        { label: "截图取词并复制", onSelect: () => void screenshotTranslate(true) },
         { label: "截图翻译", onSelect: () => void screenshotTranslate() },
         { type: "separator" },
         { label: "设置", onSelect: () => settingsOpen.set(true) },
@@ -71,12 +84,21 @@ function useTray(): void {
 
 /** Tray-resident lifecycle: closing or hiding every window must not exit the app. */
 function useLifecycle(): void {
+  let startup: boolean | undefined;
+  let scheme = "";
+  effect(() => {
+    const theme=settings().theme;
+    if (theme!==scheme) { scheme=theme; setColorScheme(theme); }
+  });
   effect(() => {
     Application.setQuitMode("explicit");
+    return Application.on("quit", async () => { await Promise.all([flushSettings(),flushHistory()]); });
   });
   effect(() => {
     if (!settingsLoaded()) return;
-    void Application.setLaunchAtLogin(settings().launchAtLogin).catch(() => {
+    if (!settingsAvailable() || startup === settings().launchAtLogin) return;
+    startup = settings().launchAtLogin;
+    void Application.setLaunchAtLogin(startup).catch(() => {
       // Off a packaged install (nsh run) the platform cannot; ignore.
     });
   });
@@ -265,19 +287,7 @@ function App() {
         level="aboveDock"
         open={capture() !== null}
         onOpenChange={({ open }) => {
-          if (!open) {
-            capture.set(null);
-            // Safety net for the Escape ordering race: when the platform's
-            // closeOnEscape consumed the key before the content's keymap
-            // binding could run finishCapture(null), nothing else restores
-            // the windows hid for the shot — the settings page stayed
-            // hidden forever in exactly that case (measured).
-            restoreCaptureHiddenWindows();
-            // The fullscreen shot texture is the largest single allocation
-            // the app ever holds; once the picker closes it is already
-            // released from the signal, and the trim pages its remains out.
-            scheduleMemoryTrim();
-          }
+          if (!open && capture()) void finishCapture(null);
         }}
         closeOnEscape
         display={capture()?.displayId}
@@ -300,7 +310,7 @@ function App() {
 // and doing that against the default settings only to have the user's
 // document overwrite it a tick later would lose the instance until the
 // next launch.
-void loadSettings().then(() => scanPlugins());
+void loadSettings().then(() => settingsAvailable() ? Promise.all([scanPlugins(),loadHistory()]) : undefined);
 
 mount(() => <App />);
 

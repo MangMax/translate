@@ -1,3 +1,4 @@
+import { channelFetch } from "../core/network";
 // Key-based channels: DeepL free API (500k chars/mo), Baidu open API
 // (free tier), and LibreTranslate (free public instances). Keys live in
 // settings; a provider with no key reports ready() === false.
@@ -8,7 +9,7 @@ import { TranslateError, type Provider, type TranslateRequest, type TranslateRes
 
 /** The live instance of a keyed channel, falling back to empty fields. */
 function instanceOf(kind: string): ProviderInstance {
-  return settings().providers.find((item) => item.kind === kind) ?? { id: kind, kind, name: "", enabled: false, compare: false, fields: {} };
+  return settings().providers.find((item) => item.kind === kind) ?? { id: kind, kind, name: "", enabled: false, fields: {} };
 }
 
 const DEEPL_TAGS: Record<string, string> = {
@@ -33,7 +34,7 @@ export const deeplProvider: Provider = {
     if (request.from !== "auto") {
       body.set("source_lang", (DEEPL_TAGS[request.from] ?? request.from.toUpperCase()).replace("ZH-HANS", "ZH").replace("ZH-HANT", "ZH"));
     }
-    const response = await fetch("https://api-free.deepl.com/v2/translate", {
+    const response = await channelFetch("https://api-free.deepl.com/v2/translate", {
       method: "POST",
       headers: {
         Authorization: `DeepL-Auth-Key ${key}`,
@@ -98,7 +99,7 @@ export const baiduProvider: Provider = {
       salt,
       sign,
     });
-    const response = await fetch("https://fanyi-api.baidu.com/api/trans/vip/translate", {
+    const response = await channelFetch("https://fanyi-api.baidu.com/api/trans/vip/translate", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
@@ -135,7 +136,7 @@ export const libreProvider: Provider = {
       format: "text",
     };
     if (libreKey.trim()) payload.api_key = libreKey.trim();
-    const response = await fetch(`${endpoint}/translate`, {
+    const response = await channelFetch(`${endpoint}/translate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

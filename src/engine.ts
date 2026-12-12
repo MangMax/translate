@@ -1,306 +1,141 @@
-// The translation engine: language detection, target resolution, and the
-// parallel channel model. Every enabled channel queries at once; the first
-// success in priority order answers — its text, romanization and sentence
-// pairs surface on the handle — while every channel's own entry fills the
-// comparison rows. Entries are immutable: each update replaces the object
-// in the array, so keyed rows re-render exactly when their channel does.
 import { signal, type Signal } from "nsh";
 import { detectScript, normalizeTag, resolveTarget } from "./languages";
-import { orderedProviders, providerById } from "./providers";
-import type { Provider, TranslateResult } from "./providers/types";
+import { latinLanguage } from "./core/detection";
+import { acquire, cooling } from "./core/cache";
+import { query } from "./core/scheduler";
+import { orderedProviders } from "./providers";
+import type { TranslateResult } from "./providers/types";
+import { schemaOf } from "./providers/catalog";
 import { settings } from "./settings";
 
-export type TranslateStatus = "idle" | "loading" | "streaming" | "done" | "error";
-
-export interface ChannelEntry {
+export type TranslateStatus = "idle" | "loading" | "streaming" | "done" | "error" | "cancelled";
+export interface ChannelEntry extends TranslateResult {
   id: string;
   name: string;
   status: TranslateStatus;
-  text: string;
   error?: string;
-  romanization?: string;
-  sourceRomanization?: string;
-  sentences?: Array<{ source: string; target: string }>;
+  elapsed?: number;
+  cached?: boolean;
 }
-
 export interface TranslationHandle {
   source: Signal<string>;
   target: Signal<string>;
-  output: Signal<string>;
   status: Signal<TranslateStatus>;
   error: Signal<string | null>;
-  providerId: Signal<string>;
-  providerName: Signal<string>;
-  /** Pronunciation of the answer (pinyin and friends), when reported. */
-  romanization: Signal<string | null>;
-  /** Pronunciation of the source text, when reported. */
-  sourceRomanization: Signal<string | null>;
-  /** Sentence-aligned source/target pairs of the answer, when segmented. */
-  sentences: Signal<Array<{ source: string; target: string }> | null>;
-  /** Every channel's entry in priority order, updated immutably. */
   entries: Signal<ChannelEntry[]>;
-  cancel(): void;
+  start(id: string): void;
+  cancel(id?: string): void;
 }
-
 export interface TranslateOptions {
   text: string;
-  /** Explicit source or "auto" (default). */
   from?: string;
-  /** Explicit target; default resolves own/foreign from the detected source. */
   to?: string;
-  /** Pin one provider; default queries every enabled channel in parallel. */
   providerId?: string;
+  action?: string;
+  onComplete?: (row:ChannelEntry,from:string,to:string)=>void;
 }
 
-const MAX_CHUNK = 3800;
-
-/** Splits long text at line boundaries into provider-sized chunks. */
-function chunkText(text: string): string[] {
-  if (text.length <= MAX_CHUNK) return [text];
-  const chunks: string[] = [];
-  let rest = text;
-  while (rest.length > MAX_CHUNK) {
-    let cut = rest.lastIndexOf("\n", MAX_CHUNK);
-    if (cut < MAX_CHUNK / 2) cut = rest.lastIndexOf("。", MAX_CHUNK);
-    if (cut < MAX_CHUNK / 2) cut = rest.lastIndexOf(". ", MAX_CHUNK);
-    if (cut < MAX_CHUNK / 2) cut = MAX_CHUNK;
-    chunks.push(rest.slice(0, cut + 1));
-    rest = rest.slice(cut + 1);
-  }
-  if (rest.trim()) chunks.push(rest);
-  return chunks;
-}
-
-export function translate(options: TranslateOptions): TranslationHandle {
-  const source = signal("auto");
-  const target = signal(options.to ?? "");
-  const output = signal("");
+export function translate(options: TranslateOptions, available = orderedProviders()): TranslationHandle {
+  const prefs = settings();
+  const text = options.text.trim();
+  const explicit = options.from && options.from !== "auto";
+  const source = signal(explicit ? normalizeTag(options.from!) : detectScript(text) ?? latinLanguage(text.slice(0,2000)) ?? "auto");
+  const target = signal(options.to ? normalizeTag(options.to) : resolveTarget(source() === "auto" ? "en" : source(), prefs.ownLanguage, prefs.foreignLanguage));
+  const enhanced = options.action && options.action !== "translate";
+  const channels = available.filter(p=>(!options.providerId || options.providerId===p.id) &&
+    (!enhanced || (p.instance && schemaOf(p.instance.kind)?.type==="ai")));
+  let saved=false;
   const status = signal<TranslateStatus>("idle");
   const error = signal<string | null>(null);
-  const providerId = signal("");
-  const providerName = signal("");
-  const romanization = signal<string | null>(null);
-  const sourceRomanization = signal<string | null>(null);
-  const sentences = signal<Array<{ source: string; target: string }> | null>(null);
   const entries = signal<ChannelEntry[]>([]);
-  const controller = new AbortController();
-  let cancelled = false;
-
-  const handle: TranslationHandle = {
-    source,
-    target,
-    output,
-    status,
-    error,
-    providerId,
-    providerName,
-    romanization,
-    sourceRomanization,
-    sentences,
-    entries,
-    cancel() {
-      cancelled = true;
-      controller.abort();
-      if (status() === "loading" || status() === "streaming") {
-        status.set("error");
-        error.set("已取消");
-      }
-    },
+  const running = new Map<string, () => void>();
+  let disposed = false;
+  let resolved = Boolean(explicit);
+  let rows: ChannelEntry[] = [];
+  const update = (index: number, next: Partial<ChannelEntry>) => {
+    rows[index] = { ...rows[index], ...next };
+    entries.set([...rows]);
+    const has = (state: TranslateStatus) => rows.some(r => r.status === state);
+    status.set(has("streaming") ? "streaming" : has("loading") ? "loading" : has("done") ? "done" : has("error") ? "error" : "idle");
   };
-
-  void (async () => {
-    const text = options.text.trim();
-    if (!text) {
-      status.set("idle");
+  function stop(id?: string) {
+    if (!id) disposed = true;
+    for (const [key, cancel] of running) if (!id || key === id) {
+      cancel();
+      running.delete(key);
+      update(rows.findIndex(r => r.id === key), {status:"cancelled", text:""});
+    }
+  }
+  function begin() {
+    if (!text || disposed) return;
+    if (!enhanced && source() === target()) {
+      rows = [{ id: "original", name: "原文（源语言与目标相同）", text, status:"done" }];
+      update(0,{});
       return;
     }
-    status.set("loading");
-    output.set("");
-    error.set(null);
-    entries.set([]);
-    romanization.set(null);
-    sourceRomanization.set(null);
-    sentences.set(null);
-
-    // 1. Source language: explicit, script guess, or the provider's detection.
-    const guess = detectScript(text);
-    let fromTag = options.from && options.from !== "auto" ? normalizeTag(options.from) : (guess ?? "auto");
-    source.set(fromTag === "auto" ? "auto" : fromTag);
-
-    // 2. Target language.
-    const s = settings();
-    const toTag = options.to
-      ? normalizeTag(options.to)
-      : resolveTarget(fromTag === "auto" ? "en" : fromTag, s.ownLanguage, s.foreignLanguage);
-    target.set(toTag);
-
-    if (toTag === fromTag && toTag !== "auto") {
-      output.set(text);
-      status.set("done");
-      return;
-    }
-
-    // 3. Channels: the pinned one, else every enabled channel in priority
-    // order — all queried at once.
-    const pinned = options.providerId ? providerById(options.providerId) : undefined;
-    const channels: Provider[] = pinned ? [pinned] : orderedProviders();
-    if (channels.length === 0) {
+    if (!channels.length) {
       status.set("error");
-      error.set("没有可用的翻译渠道，请在设置中配置");
+      error.set(enhanced ? "请在翻译渠道中启用 AI 模型" : "没有可用的翻译渠道，请检查渠道设置和本地模式");
       return;
     }
-
-    const chunks = chunkText(text);
-    // The entries array and the immutable update helper. The state's copy
-    // is always the array object every reader shares between writes.
-    const list: ChannelEntry[] = channels.map((provider) => ({
-      id: provider.id,
-      name: provider.name,
-      status: "loading",
-      text: "",
-    }));
-    entries.set([...list]);
-    const update = (id: string, patch: Partial<ChannelEntry>) => {
-      const index = list.findIndex((entry) => entry.id === id);
-      if (index < 0) return;
-      list[index] = { ...list[index], ...patch };
-      entries.set([...list]);
+    rows = channels.map(p => ({id:p.id, name:p.name, text:"", status:"idle"}));
+    entries.set([...rows]);
+    if (prefs.mode === "parallel") channels.forEach((_,i) => void start(i));
+    else void start(0);
+  }
+  async function start(index: number, manual = false) {
+    const p = channels[index];
+    if (disposed || !p || running.has(p.id) || rows[index]?.id !== p.id) return;
+    const from = source(), to = target(), when = Date.now();
+    const identity = p.instance && { ...p.instance, icon: undefined, name: undefined };
+    const key = JSON.stringify([p.id, identity, text, from, to, options.action,
+      options.action === "custom" ? prefs.customAction : undefined,
+      p.instance && schemaOf(p.instance.kind)?.type === "ai" ? prefs.glossary : undefined,
+      prefs.localOnly, prefs.privateMode]);
+    const fallback = () => {
+      if (!manual && prefs.mode === "priority" && rows[index+1]?.status === "idle" && !rows.some(r => r.status === "done")) void start(index+1);
     };
-
-    // The answer resolution: the first entry in priority order that has
-    // text — done or streaming — drives the output, its provider the
-    // attribution. A settled failure drops out of the race; the answer is
-    // final once nothing ahead of the current winner can still finish.
-    const reevaluate = () => {
-      let winnerIndex = -1;
-      for (let index = 0; index < list.length; index++) {
-        const entry = list[index];
-        if (entry.text && (entry.status === "done" || entry.status === "streaming")) {
-          winnerIndex = index;
-          break;
+    if (!manual && cooling(p.id)) {
+      update(index,{status:"error",error:"连续请求失败，暂缓 30 秒，可手动重试"});
+      fallback();
+      return;
+    }
+    rows[index] = { id:p.id, name:p.name, text:"", status:"loading" };
+    update(index,{});
+    let active = true;
+    const job = acquire(key,p.id,manual,prefs.privateMode,
+      partial => { if (active) update(index,{text:partial,status:"streaming"}); },
+      (signal,onDelta) => query(p,{text,from,to,signal,onDelta,action:options.action,customAction:prefs.customAction,glossary:prefs.glossary},prefs.timeoutSeconds*1000));
+    running.set(p.id, () => { active = false; job.release(); });
+    try {
+      const value = await job.result;
+      if (!active) return;
+      if (value.detected && value.detected !== "auto" && !resolved) {
+        resolved = true;
+        source.set(normalizeTag(value.detected));
+        const proper = resolveTarget(source(), prefs.ownLanguage, prefs.foreignLanguage);
+        if (!options.to && proper !== to) {
+          for (const cancel of running.values()) cancel();
+          running.clear();
+          target.set(proper);
+          begin();
+          return;
         }
       }
-      const winner = winnerIndex >= 0 ? list[winnerIndex] : null;
-      if (winner) {
-        providerId.set(winner.id);
-        providerName.set(winner.name);
-        output.set(winner.text);
-        romanization.set(winner.romanization ?? null);
-        sourceRomanization.set(winner.sourceRomanization ?? null);
-        sentences.set(winner.sentences && winner.sentences.length > 1 ? winner.sentences : null);
+      update(index,{...value, status:"done",elapsed:Date.now()-when,cached:job.cached});
+    } catch (e) {
+      if (!active) return;
+      update(index,{status:"error",text:"",error:(e instanceof Error ? e.message : String(e)).slice(0,160), elapsed:Date.now()-when});
+      fallback();
+    } finally {
+      if (active) running.delete(p.id);
+      const winner = rows.find(row=> row.status==="done");
+      if (active && !saved && !disposed && !running.size && winner) {
+        saved=true;
+        options.onComplete?.(winner,source(),target());
       }
-      const pendingAhead = winnerIndex >= 0 && list.slice(0, winnerIndex).some((entry) => entry.status === "loading" || entry.status === "streaming");
-      if (winner && winner.status === "streaming") {
-        status.set("streaming");
-      } else if (winner && !pendingAhead) {
-        status.set("done");
-      } else if (winner) {
-        status.set("streaming");
-      }
-      const allSettled = list.every((entry) => entry.status === "done" || entry.status === "error");
-      if (!winner && allSettled) {
-        status.set("error");
-        error.set(
-          list
-            .map((entry) => `${entry.name}: ${entry.error ?? "失败"}`)
-            .join("\n") || "所有渠道均失败",
-        );
-      } else if (winner && allSettled) {
-        status.set("done");
-      }
-    };
-
-    // Every channel runs its chunk loop concurrently.
-    const runs = channels.map(async (provider) => {
-      try {
-        const assembled: string[] = [];
-        let detected: string | undefined;
-        let romanParts: string[] = [];
-        let sourceRomanParts: string[] = [];
-        let sentencePairs: Array<{ source: string; target: string }> = [];
-        for (const chunk of chunks) {
-          if (cancelled) return;
-          let streamed = "";
-          const result: TranslateResult = await provider.translate({
-            text: chunk,
-            from: fromTag,
-            to: toTag,
-            signal: controller.signal,
-            onDelta: (partial) => {
-              if (cancelled) return;
-              streamed = partial;
-              update(provider.id, { status: "streaming", text: [...assembled, partial].join("\n") });
-              reevaluate();
-            },
-          });
-          const text = (result.text || streamed).trim();
-          assembled.push(result.text || streamed);
-          if (result.detected) detected = result.detected;
-          if (result.romanization) romanParts.push(result.romanization);
-          if (result.sourceRomanization) sourceRomanParts.push(result.sourceRomanization);
-          if (result.sentences) sentencePairs = sentencePairs.concat(result.sentences);
-          update(provider.id, { status: "streaming", text: assembled.join("\n") });
-          reevaluate();
-        }
-        const finalText = assembled.join("\n").trim();
-        if (!finalText) throw new Error("空译文");
-        if (cancelled) return;
-        update(provider.id, {
-          status: "done",
-          text: finalText,
-          romanization: romanParts.join(" ").trim() || undefined,
-          sourceRomanization: sourceRomanParts.join(" ").trim() || undefined,
-          sentences: sentencePairs.length > 1 ? sentencePairs : undefined,
-        });
-        reevaluate();
-        // A detected language is a property of the text, not the channel —
-        // the first detection wins.
-        if (detected && source() === "auto") {
-          source.set(detected);
-        }
-        if (detected && !options.to) {
-          const proper = resolveTarget(detected, s.ownLanguage, s.foreignLanguage);
-          if (proper !== toTag && normalizeTag(detected) !== toTag) {
-            retarget(proper);
-          }
-        }
-      } catch (cause) {
-        if (cancelled) return;
-        const message = cause instanceof Error ? cause.message : String(cause);
-        update(provider.id, { status: "error", error: message.slice(0, 120) });
-        reevaluate();
-      }
-    });
-
-    // The re-resolution: the text turned out to be in the user's own
-    // language, so it should have gone to the foreign one. Rerun once with
-    // the proper target and mirror that run into this handle. Guarded so
-    // only the first detection triggers it.
-    let retargeted = false;
-    const retarget = (proper: string) => {
-      if (retargeted) return;
-      retargeted = true;
-      cancelled = true;
-      controller.abort();
-      const second = translate({ ...options, to: proper });
-      const timer = setInterval(() => {
-        output.set(second.output());
-        status.set(second.status());
-        error.set(second.error());
-        target.set(second.target());
-        providerId.set(second.providerId());
-        providerName.set(second.providerName());
-        romanization.set(second.romanization());
-        sourceRomanization.set(second.sourceRomanization());
-        sentences.set(second.sentences());
-        entries.set(second.entries());
-        if (second.status() === "done" || second.status() === "error") clearInterval(timer);
-      }, 120);
-    };
-
-    await Promise.allSettled(runs);
-    if (!cancelled) reevaluate();
-  })();
-
-  return handle;
+    }
+  }
+  begin();
+  return {source,target,status,error,entries,cancel:stop,start:id => void start(channels.findIndex(p => p.id === id),true)};
 }

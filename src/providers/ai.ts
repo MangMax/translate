@@ -1,3 +1,5 @@
+import { channelFetch } from "../core/network";
+import { actions, termsFor } from "../core/actions";
 // AI translation channels in three wire protocols: OpenAI chat-completions
 // (OpenAI, DeepSeek, Zhipu, Moonshot, OpenRouter, local Ollama / LM Studio),
 // Anthropic messages (Claude and compatible services) and Google's native
@@ -15,15 +17,20 @@ const DEFAULT_PROMPT_TEMPLATE = "将以下文本翻译成{targetName}：\n\n{tex
 
 export function buildPrompt(instance: ProviderInstance, request: TranslateRequest): { system: string; user: string } {
   const targetName = `${languageName(request.to)}（${request.to}）`;
-  let system = DEFAULT_SYSTEM_PROMPT;
-  const extra = (instance.systemPrompt ?? "").trim();
+  const custom = request.action === "custom";
+  const instruction = custom ? request.customAction?.trim() : actions.find(a=>a.value === request.action)?.instruction;
+  if (custom && !instruction) throw new Error("请先在设置中填写自定义动作");
+  let system = instruction ? instruction.replaceAll("{targetName}",targetName).replaceAll("{target}",request.to) : DEFAULT_SYSTEM_PROMPT;
+  const extra = request.image ? "" : (instance.systemPrompt ?? "").trim();
   if (extra) system += `\n${extra}`;
-  const template = (instance.promptTemplate ?? "").trim() || DEFAULT_PROMPT_TEMPLATE;
+  const glossary = termsFor(request.text,request.glossary ?? "");
+  if (glossary) system += "\n以下是匹配的术语，请使用指定写法：\n" + glossary;
+  const template = instruction ? "{text}" : (instance.promptTemplate ?? "").trim() || DEFAULT_PROMPT_TEMPLATE;
   const user = template
     .replaceAll("{targetName}", targetName)
     .replaceAll("{target}", request.to)
     .replaceAll("{source}", request.from === "auto" ? "自动检测" : languageName(request.from))
-    .replaceAll("{text}", request.text);
+    .replaceAll("{text}", () => request.text);
   return { system, user };
 }
 
@@ -38,24 +45,28 @@ async function readSse(response: Response, onPayload: (data: any) => void): Prom
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let complete = false;
+  const parse = (line: string) => {
+    if (!line.trim().startsWith("data:")) return;
+    const payload = line.trim().slice(5).trim();
+    if (!payload) return;
+    if (payload === "[DONE]") { complete = true; return; }
+    const data = JSON.parse(payload);
+    if (data.error) throw new Error(data.error.message ?? "模型返回错误");
+    const reason = data.choices?.[0]?.finish_reason ?? data.candidates?.[0]?.finishReason ?? data.delta?.stop_reason;
+    if (reason && !["stop","STOP","end_turn","stop_sequence"].includes(reason)) throw new Error("输出未完成：" + reason);
+    if (reason || data.type === "message_stop") complete = true;
+    onPayload(data);
+  };
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const events = buffer.split("\n");
-    buffer = events.pop() ?? "";
-    for (const line of events) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith("data:")) continue;
-      const payload = trimmed.slice(5).trim();
-      if (payload === "[DONE]") continue;
-      try {
-        onPayload(JSON.parse(payload));
-      } catch {
-        // Partial JSON line; the next read completes it.
-      }
-    }
+    const {done,value} = await reader.read();
+    buffer += done ? decoder.decode() : decoder.decode(value, {stream:true});
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) parse(line);
+    if (done) { parse(buffer); break; }
   }
+  if (!complete) throw new Error("流式输出中断，请重试");
 }
 
 // ---------- OpenAI wire ----------
@@ -73,7 +84,7 @@ async function translateOpenAi(instance: ProviderInstance, request: TranslateReq
     model: (instance.fields.model ?? "").trim(),
     messages: [
       { role: "system", content: system },
-      { role: "user", content: user },
+      { role: "user", content: request.image ? [{type:"text",text:user},{type:"image_url",image_url:{url:request.image}}] : user },
     ],
     temperature: typeof instance.temperature === "number" ? instance.temperature : 0.3,
     stream: useStream,
@@ -81,7 +92,7 @@ async function translateOpenAi(instance: ProviderInstance, request: TranslateReq
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const key = (instance.fields.apiKey ?? "").trim();
   if (key) headers.Authorization = `Bearer ${key}`;
-  const response = await fetch(openaiUrl(instance.fields.endpoint ?? ""), {
+  const response = await channelFetch(openaiUrl(instance.fields.endpoint ?? ""), {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
@@ -135,11 +146,11 @@ async function translateAnthropic(instance: ProviderInstance, request: Translate
     model: (instance.fields.model ?? "").trim(),
     max_tokens: 4096,
     system,
-    messages: [{ role: "user", content: user }],
+    messages: [{ role: "user", content: request.image ? [{type:"image",source:{type:"base64",media_type:request.image.slice(5,request.image.indexOf(";")),data:request.image.split(",")[1]}},{type:"text",text:user}] : user }],
     stream: useStream,
   };
   if (typeof instance.temperature === "number") payload.temperature = instance.temperature;
-  const response = await fetch(anthropicUrl(instance.fields.endpoint ?? ""), {
+  const response = await channelFetch(anthropicUrl(instance.fields.endpoint ?? ""), {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
@@ -188,11 +199,11 @@ async function translateGoogle(instance: ProviderInstance, request: TranslateReq
   const sep = useStream ? "&" : "?";
   const url = `${googleBase(instance.fields.endpoint ?? "")}/models/${encodeURIComponent(model)}:${method}${sep}key=${encodeURIComponent(key)}`;
   const payload = {
-    contents: [{ role: "user", parts: [{ text: user }] }],
+    contents: [{ role: "user", parts: request.image ? [{ text: user },{inline_data:{mime_type:request.image.slice(5,request.image.indexOf(";")),data:request.image.split(",")[1]}}] : [{text:user}] }],
     systemInstruction: { parts: [{ text: system }] },
     generationConfig: { temperature: typeof instance.temperature === "number" ? instance.temperature : 0.3 },
   };
-  const response = await fetch(url, {
+  const response = await channelFetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -289,7 +300,7 @@ export async function fetchModelList(instance: ProviderInstance): Promise<ModelI
     const root = base.endsWith("/chat/completions") ? base.slice(0, -"/chat/completions".length) : base;
     const headers: Record<string, string> = {};
     if (key) headers.Authorization = `Bearer ${key}`;
-    const response = await fetch(`${root}/models`, { headers });
+    const response = await channelFetch(`${root}/models`, { headers });
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       throw new TranslateError(instance.id, `HTTP ${response.status}: ${text.slice(0, 160)}`);
@@ -307,7 +318,7 @@ export async function fetchModelList(instance: ProviderInstance): Promise<ModelI
     const root = base.endsWith("/v1") ? base : `${base}/v1`;
     const headers: Record<string, string> = { "anthropic-version": "2023-06-01" };
     if (key) headers["x-api-key"] = key;
-    const response = await fetch(`${root}/models`, { headers });
+    const response = await channelFetch(`${root}/models`, { headers });
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       throw new TranslateError(instance.id, `HTTP ${response.status}: ${text.slice(0, 160)}`);
@@ -319,7 +330,7 @@ export async function fetchModelList(instance: ProviderInstance): Promise<ModelI
       .filter((info: ModelInfo) => Boolean(info.id));
   }
   const root = googleBase(endpoint);
-  const response = await fetch(`${root}/models?key=${encodeURIComponent(key)}&pageSize=200`);
+  const response = await channelFetch(`${root}/models?key=${encodeURIComponent(key)}&pageSize=200`);
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw new TranslateError(instance.id, `HTTP ${response.status}: ${text.slice(0, 160)}`);

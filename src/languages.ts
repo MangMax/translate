@@ -1,3 +1,4 @@
+import { latinLanguage } from "./core/detection";
 // Language catalog shared by the UI and the providers. `tag` is the BCP-47-ish
 // code the app stores; providers map it to their own spelling in providers/.
 export interface Language {
@@ -40,8 +41,8 @@ export function languageName(tag: string): string {
 export function normalizeTag(tag: string): string {
   const t = tag.toLowerCase().replace(/_/g, "-");
   if (t === "auto") return "auto";
-  if (t === "zh" || t === "zh-cn" || t === "zh-hans" || t === "zh-chs" || t === "chi_sim") return "zh-Hans";
-  if (t === "zh-tw" || t === "zh-hk" || t === "zh-hant" || t === "zh-cht" || t === "chi_tra") return "zh-Hant";
+  if (t === "zh" || t === "zh-cn" || t === "zh-hans" || t === "zh-chs" || t === "chi-sim") return "zh-Hans";
+  if (t === "zh-tw" || t === "zh-hk" || t === "zh-hant" || t === "zh-cht" || t === "chi-tra") return "zh-Hant";
   for (const language of LANGUAGES) {
     if (language.tag.toLowerCase() === t) return language.tag;
   }
@@ -77,12 +78,13 @@ export function detectScript(text: string): string | null {
     else if (code >= 0x0e00 && code <= 0x0e7f) thai++;
     else if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || (code >= 0xc0 && code <= 0x24f)) latin++;
   }
+  if (latin > (han + kana + hangul) * 3 && latin > cyrillic && (han + kana + hangul)) return latinLanguage(sample) ?? "en";
   if (kana > 0 && kana >= hangul) return "ja";
   if (hangul > 0 && hangul >= han) return "ko";
-  if (han > 0) return "zh-Hans";
+  if (han > 0) return /[體譯這個來國學說應聲書網頁檔軟廣為開關點選臺灣後還裡們語簡測試長時間鍵設複製電腦與萬數據愛歡樂圖標訊區門風車話請無線東實際]/.test(sample) ? "zh-Hant" : "zh-Hans";
   if (hangul > 0) return "ko";
   if (kana > 0) return "ja";
-  if (cyrillic > latin) return "ru";
+  if (cyrillic > latin) return /[іїєґ]/i.test(sample) ? "uk" : "ru";
   if (arabic > 0) return "ar";
   if (devanagari > 0) return "hi";
   if (thai > 0) return "th";

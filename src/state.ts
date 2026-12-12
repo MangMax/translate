@@ -29,6 +29,7 @@ export const transPlacement = signal<TransPlacement | undefined>(undefined);
 /** The screen capture in progress (shot + geometry in screen points). */
 export interface CaptureState {
   shot: MonitorShot;
+  copyOnly: boolean;
   /** The NSH display the overlay opens on, for fullscreen targeting. */
   displayId?: string;
   originX: number;
@@ -48,7 +49,7 @@ export const settingsOpen = signal(false, { equals: false });
 export const hotkeyErrors = signal<Record<string, string>>({});
 /** Which hotkey the capture dialog is open for; while set, global hotkeys
  * stay unregistered so the captured combo cannot fire its own action. */
-export const capturingHotkey = signal<"selection" | "input" | "screenshot" | null>(null);
+export const capturingHotkey = signal<"selection" | "input" | "screenshot" | "extract" | null>(null);
 
 /** One open dropdown anywhere in the app. ComboBox popups are their own
  * transparent frameless windows (XAML Popup ShouldConstrainToRootBounds =
@@ -93,3 +94,5 @@ export const dropdownLastBlurClose: { token: number; at: number } = { token: -1,
  * non-activating window (XAML's input-only popup), so the navigation keys
  * land in the OWNER window's keymap, which steers the highlight here. */
 export const dropdownHighlight = signal(0);
+
+export const replacementSource = signal("");

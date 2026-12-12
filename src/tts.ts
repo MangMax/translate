@@ -1,3 +1,6 @@
+import { Sys } from "app-native";
+import { settings } from "./settings";
+import { chunkText } from "./core/chunks";
 // Text-to-speech through Google Translate's public TTS endpoint — the same
 // one the translate web page uses for its speaker button. It caps a request
 // at ~200 characters, so long text is chunked at sentence boundaries and
@@ -13,30 +16,8 @@ function ttsTag(tag: string): string {
   return GOOGLE_TTS_TAGS[tag] ?? tag;
 }
 
-/** Splits text into TTS-sized pieces at sentence boundaries. */
-function chunkForTts(text: string, max = 180): string[] {
-  const pieces: string[] = [];
-  let rest = text.trim();
-  while (rest.length > max) {
-    let cut = rest.lastIndexOf("。", max);
-    if (cut < max / 2) cut = rest.lastIndexOf(". ", max);
-    if (cut < max / 2) cut = rest.lastIndexOf("！", max);
-    if (cut < max / 2) cut = rest.lastIndexOf("？", max);
-    if (cut < max / 2) cut = rest.lastIndexOf("; ", max);
-    if (cut < max / 2) cut = rest.lastIndexOf("；", max);
-    if (cut < max / 2) cut = rest.lastIndexOf(", ", max);
-    if (cut < max / 2) cut = rest.lastIndexOf("，", max);
-    if (cut < max / 2) cut = rest.lastIndexOf(" ", max);
-    if (cut <= 0) cut = max;
-    pieces.push(rest.slice(0, cut + 1).trim());
-    rest = rest.slice(cut + 1).trim();
-  }
-  if (rest) pieces.push(rest);
-  return pieces;
-}
-
 let generation = 0;
-let current: AudioPlayer | null = null;
+let voiceTicket=0;
 const activePlayers = new Set<AudioPlayer>();
 
 /** Reactive playback state for the speaker buttons: pressed becomes stop. */
@@ -44,7 +25,7 @@ export const ttsActive = signal(false);
 
 export function stopAll(): void {
   generation += 1;
-  current = null;
+  voiceTicket=Sys.stopSpeech();
   ttsActive.set(false);
   for (const player of activePlayers) {
     try {
@@ -62,16 +43,24 @@ export function stopAll(): void {
 export async function speak(text: string, tag: string): Promise<void> {
   stopAll();
   const ticket = generation;
-  const chunks = chunkForTts(text);
+  if (!text.trim()) return;
+  if (settings().localOnly || settings().localVoice || settings().privateMode) {
+    ttsActive.set(true);
+    try { await Sys.speakLocal(text,tag,voiceTicket); }
+    catch { console.warn("系统朗读不可用"); }
+    finally { if(ticket===generation) ttsActive.set(false); }
+    return;
+  }
+  const chunks = chunkText(text,180);
   const lang = ttsTag(tag);
   if (chunks.length > 0) ttsActive.set(true);
   for (const chunk of chunks) {
-    if (ticket !== generation) return;
+    if (ticket !== generation || settings().localOnly || settings().privateMode) return;
     try {
       const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(chunk)}`;
       const player = new AudioPlayer(url);
       activePlayers.add(player);
-      current = player;
+
       const ended = new Promise<void>((resolve) => {
         const unEnd = player.on("end", () => {
           unEnd();
@@ -84,7 +73,7 @@ export async function speak(text: string, tag: string): Promise<void> {
           resolve();
         });
       });
-      await player.play().catch(() => {});
+      await player.play();
       await ended;
       activePlayers.delete(player);
       try {
@@ -99,7 +88,7 @@ export async function speak(text: string, tag: string): Promise<void> {
     }
   }
   if (ticket === generation) {
-    current = null;
+
     ttsActive.set(false);
   }
 }

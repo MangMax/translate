@@ -1,3 +1,4 @@
+import { channelFetch } from "../core/network";
 // The plugin runtime: user-installed translation channels, magpie-style.
 //
 // A plugin is one `.ygtplugin.js` ES module in the app's plugins directory.
@@ -18,7 +19,7 @@ import os from "os";
 import process from "process";
 import { signal } from "nsh";
 import { TranslateError, type Provider, type TranslateRequest, type TranslateResult } from "../providers/types";
-import { pluginSchemaOf, registerPluginSchema, unregisterPluginSchema, type ChannelField, type PluginRecipe, type PluginSchema } from "../providers/catalog";
+import { CHANNEL_CATALOG, pluginSchemaOf, registerPluginSchema, unregisterPluginSchema, type ChannelField, type PluginRecipe, type PluginSchema } from "../providers/catalog";
 import type { ProviderInstance } from "../settings";
 
 // ---------- Settings bridge ----------
@@ -118,11 +119,19 @@ function manifestToSchema(kind: string, manifest: any, hooks: string[], pluginPa
 
 // ---------- Scan / install / uninstall ----------
 
+export async function inspectPlugin(source: string) {
+  const result = JSON.parse(await Sys.validatePlugin(source));
+  if (!result.ok) return result;
+  if (CHANNEL_CATALOG.some(item => item.kind === result.kind)) throw new Error("插件标识与内置渠道重名");
+  if (typeof result.manifest?.recipe?.url !== "string") throw new Error("插件未声明请求地址");
+  return result;
+}
+
 async function scanOne(path: string, fileName: string, content?: string, readError?: string): Promise<PluginScanEntry> {
   try {
     if (readError) return { file: fileName, ok: false, error: readError };
     const source = content ?? (await readTextFile(path));
-    const verdict = JSON.parse(await Sys.validatePlugin(source));
+    const verdict = await inspectPlugin(source);
     if (!verdict.ok) return { file: fileName, ok: false, error: verdict.error ?? "校验失败" };
     const schema = manifestToSchema(verdict.kind, verdict.manifest, verdict.hooks ?? [], path);
     registerPluginSchema(schema);
@@ -148,8 +157,7 @@ function ensureInstance(schema: PluginSchema): void {
     id,
     kind: schema.kind,
     name: "",
-    enabled: true,
-    compare: true,
+    enabled: false,
     fields,
   };
   settingsBridge.saveProviders([...settingsBridge.getProviders(), item]);
@@ -199,7 +207,7 @@ export interface InstallResult {
  * disk. An existing plugin of the same kind is replaced (an update). */
 export async function installPluginSource(source: string): Promise<InstallResult> {
   try {
-    const verdict = JSON.parse(await Sys.validatePlugin(source));
+    const verdict = await inspectPlugin(source);
     if (!verdict.ok) return { ok: false, error: verdict.error ?? "校验失败" };
     const dir = await pluginsDir();
     const path = `${dir}/${verdict.kind}${PLUGIN_SUFFIX}`;
@@ -350,7 +358,7 @@ export function createPluginProvider(schema: PluginSchema, instance: ProviderIns
       }
       let response: Response;
       try {
-        response = await fetch(url, {
+        response = await channelFetch(url, {
           method,
           headers,
           body: method === "GET" ? undefined : bodyText,

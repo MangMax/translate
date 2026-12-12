@@ -1,3 +1,4 @@
+import { channelFetch } from "../core/network";
 // Free web translation channels: Bing, Google, MyMemory, Tencent Transmart.
 // These need no registration; they use the same endpoints as the web pages,
 // so they can break or throttle — the engine falls back down the chain.
@@ -28,7 +29,7 @@ export const googleProvider: Provider = {
     });
     params.append("dt", "t");
     params.append("dt", "rm");
-    const response = await fetch(`https://translate.googleapis.com/translate_a/single?${params}`, {
+    const response = await channelFetch(`https://translate.googleapis.com/translate_a/single?${params}`, {
       signal: request.signal,
     });
     const data = await readJson("google", response);
@@ -78,7 +79,7 @@ interface BingToken {
 let bingToken: BingToken | null = null;
 
 async function fetchBingToken(signal?: AbortSignal): Promise<BingToken> {
-  const response = await fetch("https://www.bing.com/translator", { signal });
+  const response = await channelFetch("https://www.bing.com/translator", { signal });
   if (!response.ok) throw new TranslateError("bing", `HTTP ${response.status}`);
   const html = await response.text();
   const params = html.match(/params_AbusePreventionHelper\s*=\s*\[(\d+),"([^"]+)"/);
@@ -120,7 +121,7 @@ export const bingProvider: Provider = {
       token: credentials.token,
       key: credentials.key,
     });
-    const response = await fetch(url, {
+    const response = await channelFetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
@@ -160,7 +161,7 @@ export const mymemoryProvider: Provider = {
     const source = request.from === "auto" ? "en" : request.from;
     const pair = `${mapTag(MYMEMORY_TAGS, source)}|${mapTag(MYMEMORY_TAGS, request.to)}`;
     const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(request.text)}&langpair=${encodeURIComponent(pair)}`;
-    const response = await fetch(url, { signal: request.signal });
+    const response = await channelFetch(url, { signal: request.signal });
     const data = await readJson("mymemory", response);
     const text = data?.responseData?.translatedText;
     if (typeof text !== "string" || !text) {
@@ -195,7 +196,7 @@ export const transmartProvider: Provider = {
     const headers = { "Content-Type": "application/json" };
     const key = transmartClientKey();
     try {
-      await fetch("https://transmart.qq.com/api/v1/session", {
+      await channelFetch("https://transmart.qq.com/api/v1/session", {
         method: "POST",
         headers,
         body: JSON.stringify({ header: { fn: "login", client_key: key } }),
@@ -205,7 +206,7 @@ export const transmartProvider: Provider = {
       // Session setup is best-effort; the translate call decides.
     }
     const segments = request.text.split(/\n+/).filter((part) => part.trim().length > 0);
-    const response = await fetch("https://transmart.qq.com/api/v1/translate", {
+    const response = await channelFetch("https://transmart.qq.com/api/v1/translate", {
       method: "POST",
       headers,
       body: JSON.stringify({

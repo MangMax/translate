@@ -1,3 +1,8 @@
+import { settings, settingsAvailable, settingsLoaded } from "../settings";
+function allowIcons() {
+  const s=settings();
+  return settingsLoaded() && settingsAvailable() && s.onlineIcons && !s.localOnly && !s.privateMode;
+}
 // Supplier icons: every channel instance shows its brand mark in the
 // settings page and the comparison view. The resolution order:
 //   1. the instance's explicit icon — a pasted online URL, or a data URI
@@ -76,6 +81,7 @@ function timeoutSignal(ms: number): AbortSignal | undefined {
 
 async function fetchBytes(url: string, timeoutMs = 8000): Promise<Uint8Array | null> {
   try {
+    if (!allowIcons()) return null;
     const signal = timeoutSignal(timeoutMs);
     const response = await fetch(url, signal ? { signal } : undefined);
     if (!response.ok) return null;
@@ -221,6 +227,7 @@ export function ProviderIcon(props: IconProps) {
     failed.set(false);
     fallback.set(null);
     fallbackTried.set(false);
+    if (!allowIcons()) { resolved.set(explicit?.startsWith("data:image/") ? explicit : null); return; }
     if (explicit) {
       if (looksLikeImageUrl(explicit)) {
         resolved.set(explicit);
@@ -253,6 +260,7 @@ export function ProviderIcon(props: IconProps) {
   });
 
   const onImageError = () => {
+    if (!allowIcons()) return;
     const current = resolved();
     if (current && !fallbackTried() && !current.startsWith("data:")) {
       // A direct image link that does not load: once, try the favicon of
@@ -274,7 +282,7 @@ export function ProviderIcon(props: IconProps) {
     failed.set(true);
   };
 
-  const src = () => (failed() ? null : (fallback() ?? resolved()));
+  const src = () => failed() || (!allowIcons() && !resolved()?.startsWith("data:image/")) ? null : (fallback() ?? resolved());
   return (
     <View
       class="items-center justify-center"
@@ -295,4 +303,30 @@ export function ProviderIcon(props: IconProps) {
       )}
     </View>
   );
+}
+
+import type { ProviderInstance } from "../settings";
+import { schemaOf } from "../providers/catalog";
+export function providerWebsite(item?: ProviderInstance) {
+  if (!item) return undefined;
+  const schema = schemaOf(item.kind);
+    const branded = schema?.website;
+    if (schema?.type !== "ai") return branded;
+    // Custom AI endpoints have no brand page: when the endpoint belongs to
+    // the format's own vendor (api.openai.com under openai.com), the brand
+    // mark applies; a third-party gateway tries its own host's favicon —
+    // public gateways often serve one — and anything else falls through
+    // to the letter tile.
+    const endpoint = (item.fields.endpoint ?? "").trim();
+    if (!endpoint || /^(https?:\/\/)?(127\.|localhost|192\.168\.|10\.|172\.)/.test(endpoint)) return branded;
+    try {
+      const host = new URL(endpoint).hostname;
+      if (branded) {
+        const brandHost = new URL(branded).hostname.replace(/^www\./, "");
+        if (host === brandHost || host.endsWith(`.${brandHost}`)) return branded;
+      }
+      return `${new URL(endpoint).protocol}//${host}`;
+    } catch {
+      return branded;
+    }
 }

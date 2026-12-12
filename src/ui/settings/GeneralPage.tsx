@@ -1,0 +1,98 @@
+import { ocrLanguages } from "../../native";
+import { signal, effect, Text } from "nsh";
+import { colors } from "../common";
+import { storageWarning } from "../../settings";
+import { schemaOf } from "../../providers/catalog";
+import { handle, resetSession } from "../../core/session";
+import { WinUISelect } from "../common";
+import type { Settings } from "../../settings";
+
+import { View } from "nsh";
+import { patchSettings, settings } from "../../settings";
+import { icon } from "../icons";
+import { SettingsGroup, SettingsCardRow, ToggleCard, GroupLabel, LanguageMenu } from "./Rows";
+import { HotkeyCard } from "./HotkeyDialog";
+export function Choice(props: { label: string; value: () => string; choose: (value:string) => void; items: string[][] }) {
+  return <SettingsCardRow title={props.label}>
+    <WinUISelect accessibilityLabel={props.label} minWidth={180} items={props.items.map(([value,title])=>({value,title}))}
+      value={props.value} onChange={props.choose} />
+  </SettingsCardRow>;
+}
+
+export function GeneralPage() {
+  const langs = signal<string[]>([]);
+  effect(()=>{void ocrLanguages().then(items=>langs.set(items));});
+  const models=()=>settings().providers.filter(p=>p.enabled && schemaOf(p.kind)?.type==="ai");
+  function privacy(update:Partial<Settings>) {
+    resetSession();
+    handle.set(null);
+    patchSettings(update);
+  }
+  return (
+    <View style={{ paddingBottom: 24 }}>
+      <If when={Boolean(storageWarning())}><Text style={{color:colors.systemError}}>{storageWarning()}</Text></If>
+      <GroupLabel text="翻译语言" />
+      <SettingsGroup>
+        <SettingsCardRow icon="globe" title="我的语言" description="其他语言的文字翻译成它">
+          <LanguageMenu value={() => settings().ownLanguage} onSelect={(tag) => patchSettings({ ownLanguage: tag })} />
+        </SettingsCardRow>
+        <SettingsCardRow last icon="globe" title="外语" description="我的语言的文字翻译成它">
+          <LanguageMenu value={() => settings().foreignLanguage} onSelect={(tag) => patchSettings({ foreignLanguage: tag })} />
+        </SettingsCardRow>
+      </SettingsGroup>
+      <GroupLabel text="翻译方式" />
+      <SettingsGroup>
+        <Choice label="渠道调度" items={[["parallel","并行翻译"],["priority","按顺序回退"],["demand","其他渠道按需加载"]]}
+          value={() => settings().mode} choose={mode => patchSettings({mode:mode as Settings["mode"]})} />
+        <Choice label="单次请求超时" items={["10","20","30","60","120"].map(x => [x,x+" 秒"])}
+          value={() => String(settings().timeoutSeconds)} choose={x => patchSettings({timeoutSeconds:Number(x)})} />
+        <ToggleCard title="显示渠道耗时" value={() => settings().showTiming} onChange={showTiming=>patchSettings({showTiming})} />
+      </SettingsGroup>
+      <GroupLabel text="快捷键" />
+      <SettingsGroup>
+        <HotkeyCard hotkey="selection" icon="keyboard" label="划词翻译" description="选中文字后按下，弹出跟随光标的翻译窗" />
+        <HotkeyCard hotkey="input" icon="keyboard" label="输入翻译" description="呼出主窗口输入文本" />
+        <HotkeyCard hotkey="extract" icon="scan-line" label="截图取词" description="仅用 Windows OCR 识别并复制，不发送给翻译渠道" />
+        <HotkeyCard last hotkey="screenshot" icon="camera" label="截图翻译" description="冻结屏幕拖选区域，OCR 后翻译" />
+      </SettingsGroup>
+      <GroupLabel text="截图识别" />
+      <SettingsGroup>
+        <Choice label="Windows OCR 语言" items={[["auto","系统自动"],...langs().map(tag=>[tag,tag])]} value={()=>settings().ocrLanguage} choose={ocrLanguage=>patchSettings({ocrLanguage})}/>
+        <Choice label="图片文字识别" items={[["","本机 Windows OCR"],...models().map(p=>[p.id,p.name+" · "+(p.fields.model??"")])]}
+          value={()=>settings().visionId} choose={visionId=>patchSettings({visionId})}/>
+        <If when={!!settings().visionId}><Text style={{color:colors.systemCaution,fontSize:12,padding:12}}>已启用视觉 AI。截图只发送框选部分，粘贴或拖入的图片会整张发给所选模型。截图取词仍只使用本机 OCR。</Text></If>
+        <ToggleCard
+          icon="scan-line"
+          title="保留换行"
+          description="关闭时合并段落并处理英文断词"
+          value={() => settings().ocrLineBreaks}
+          onChange={(value) => patchSettings({ ocrLineBreaks: value })}
+        />
+      </SettingsGroup>
+      <GroupLabel text="隐私与朗读" />
+      <SettingsGroup>
+        <ToggleCard title="纯本地模式" description="仅允许回环地址上的 AI 和 LibreTranslate。使用本地语音，禁用联网图标。请自行确认本机服务不会转发到云端。" value={()=>settings().localOnly} onChange={localOnly=>privacy({localOnly})}/>
+        <ToggleCard title="无痕模式" description="不保存新历史、不复用译文缓存、不获取网络图标。翻译仍会使用已启用的渠道。" value={()=>settings().privateMode} onChange={privateMode=>privacy({privateMode})}/>
+        <ToggleCard title="自动获取网络图标" description="向 Google 查询渠道域名的图标。无痕及纯本地模式下自动停用。" value={()=>settings().onlineIcons} onChange={onlineIcons=>patchSettings({onlineIcons})}/>
+        <ToggleCard title="使用 Windows 本地语音" description="关闭后使用 Google 在线朗读。无痕及纯本地模式强制使用系统语音。" value={()=>settings().localVoice} onChange={localVoice=>patchSettings({localVoice})}/>
+      </SettingsGroup>
+      <GroupLabel text="行为" />
+      <SettingsGroup>
+        <ToggleCard
+          icon="power"
+          title="开机自动启动"
+          description="登录 Windows 后在后台待命"
+          value={() => settings().launchAtLogin}
+          onChange={(value) => patchSettings({ launchAtLogin: value })}
+        />
+        <ToggleCard
+          last
+          icon="zap"
+          title="输入时实时翻译"
+          value={() => settings().incremental}
+          onChange={(value) => patchSettings({ incremental: value })}
+        />
+      </SettingsGroup>
+    </View>
+  );
+}

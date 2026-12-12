@@ -1,8 +1,13 @@
+import { resetSession } from "./core/session";
+import { containsCursor, panelTarget } from "./core/placement";
+import { copyRecognized, invalidateImage, recognize } from "./core/images";
+import { historyOpen } from "./core/history";
+import { replacementSource } from "./state";
 // Flow logic: what the hotkeys and tray do. Pure state manipulation — no UI
 // imports, so nothing here cycles with the components.
-import { Clipboard } from "nsh";
+import { Sys } from "app-native";
 import { Window, displays } from "nsh/desktop";
-import { beginSelectionCopy, captureScreen, cropShot, cursorPosition, excludeFromCapture, forceForeground, ocrPng, scheduleMemoryTrim } from "./native";
+import { beginSelectionCopy, captureScreen, cropShot, cursorPosition, excludeFromCapture, forceForeground, scheduleMemoryTrim } from "./native";
 import { settings } from "./settings";
 import { capture, transNotice, transOpen, transPlacement, transSeed, type TransPlacement } from "./state";
 
@@ -19,40 +24,19 @@ async function cursorDisplay() {
   if (!cursor) return { cursor: null, display: displayList.find((item) => item.primary) ?? displayList[0] ?? null };
   // The cursor comes in physical pixels; the displays are in points.
   // Compare in physical space so mixed scale factors cannot mislead.
-  const display = displayList.find((item) => {
-    const scale = item.scaleFactor || 1;
-    const b = item.bounds;
-    const bx = b.origin.x * scale;
-    const by = b.origin.y * scale;
-    return cursor.x >= bx && cursor.x < bx + b.size.width * scale && cursor.y >= by && cursor.y < by + b.size.height * scale;
-  }) ?? displayList.find((item) => item.primary) ?? displayList[0] ?? null;
+  const display = displayList.find(item => containsCursor(item, cursor)) ?? displayList.find((item) => item.primary) ?? displayList[0] ?? null;
   return { cursor, display };
 }
 
-/** Resolves the window's target top-left corner for a summon: under the
- * cursor for selection/OCR, centered on the cursor's display for the
- * input hotkey — always clamped so the whole window stays visible. */
-function panelTarget(placement: TransPlacement, panelWidth: number, panelHeight: number): { x: number; y: number } {
-  const area = placement.area;
-  let x: number;
-  let y: number;
-  if (placement.mode === "cursor") {
-    x = placement.x + 16;
-    y = placement.y + 16;
-  } else {
-    x = area.x + (area.width - panelWidth) / 2;
-    y = area.y + (area.height - panelHeight) / 2 - 24;
-  }
-  x = Math.min(Math.max(x, area.x + 4), area.x + area.width - panelWidth - 4);
-  y = Math.min(Math.max(y, area.y + 4), area.y + area.height - panelHeight - 4);
-  return { x: Math.round(x), y: Math.round(y) };
-}
+
 
 /** Summons the one translation window. There is no separate input window:
  * selection, OCR and typing all land in this same surface — pot-desktop
  * and STranslate both settled on this shape after shipping split windows,
  * because two translation interfaces read as two apps. */
 export async function summonTranslateWindow(seedText: string, placement: "cursor" | "center"): Promise<void> {
+  historyOpen.set(false);
+  replacementSource.set("");
   transSeed.set(seedText);
   // The notice is one-shot: a fresh summon means fresh intent, and a stale
   // failure message must never block the input surface behind it. Failure
@@ -134,7 +118,7 @@ export async function summonTranslateWindow(seedText: string, placement: "cursor
   // the focus that the immediate attempt could not.
   setTimeout(() => {
     const late = Window.get("translate");
-    if (late) {
+    if (late && transPlacement() === spec && late.state()?.visible && !late.state()?.focused) {
       late.focus();
       forceForeground();
     }
@@ -147,25 +131,34 @@ export async function summonTranslateWindow(seedText: string, placement: "cursor
  * So the injection happens first, then the summon; the ~130ms the copy
  * choreography costs is invisible next to the translation's own latency,
  * and a copy that never lands is the failure this ordering exists to kill. */
+let selectionBusy = false;
+let intent=0;
 export async function selectionTranslate(): Promise<void> {
+  if (selectionBusy) return;
+  selectionBusy=true;
+  resetSession();
+  invalidateImage();
+  const ticket=++intent;
+  try {
   transNotice.set(null);
   const copy = await beginSelectionCopy();
   const text = await copy.picked;
+  if (ticket!==intent) return;
   await summonTranslateWindow("", "cursor");
   if (text) {
+    if(ticket!==intent) return;
+    replacementSource.set(text);
     transSeed.set(text);
     return;
   }
-  const clip = await Clipboard.readText().catch(() => "");
-  if (!clip.trim()) {
-    transNotice.set("没有读到选中的文本。\n请先选中文字，再按快捷键。");
-    return;
-  }
-  transSeed.set(clip.trim());
+  transNotice.set("没有读到选中的文本。\n请先选中文字，再按快捷键。");
+  } finally {selectionBusy=false;}
 }
 
 /** Input translation: the same window, centered on the cursor's display. */
 export function showInputWindow(): void {
+  intent++;
+  invalidateImage();
   void summonTranslateWindow("", "center");
 }
 
@@ -198,8 +191,25 @@ export function restoreCaptureHiddenWindows(): void {
 }
 
 /** Screenshot translation: capture the monitor under the cursor and open the picker overlay. */
-export async function screenshotTranslate(): Promise<void> {
-  if (capture()) return;
+let capturing = false;
+export async function screenshotTranslate(copyOnly=false): Promise<void> {
+  if (capture() || capturing) return;
+  intent++;
+  invalidateImage();
+  if (!copyOnly) resetSession();
+  capturing = true;
+  try {
+    await openCapture(copyOnly);
+  } finally {
+    capturing = false;
+    if (!capture()) {
+      Sys.releaseShot();
+      restoreCaptureHiddenWindows();
+    }
+  }
+}
+
+async function openCapture(copyOnly:boolean) {
   // Hide the app's own windows before the screen is read: anything of ours
   // that stays visible — the settings page most of all — lands INSIDE the
   // frozen bitmap. There is no second chance at it afterwards: the overlay
@@ -221,7 +231,9 @@ export async function screenshotTranslate(): Promise<void> {
   // — because a permanent one made the app invisible to every screenshot
   // tool on the machine, system snipping included (user-reported). It is
   // awaited so the capture can never race ahead of it.
+  let shot;
   await excludeFromCapture(true);
+  try {
   for (const id of ["translate", "settings"]) {
     const win = Window.get(id);
     if (win && win.state()?.visible && !win.state()?.minimized) {
@@ -257,13 +269,13 @@ export async function screenshotTranslate(): Promise<void> {
   }
   // The capture must finish before the overlay window appears, or the
   // overlay itself would be in the picture.
-  const shot = await captureScreen(-1);
+  shot = await captureScreen(-1);
   // The bitmap is frozen — our windows cannot retroactively enter it —
   // so the exclusion is lifted immediately: from here on the app is a
   // normal capturable citizen again. This runs on BOTH outcomes below
   // (success and the failure early-return), because a shell left excluded
   // is invisible to every capture tool on the machine until it dies.
-  void excludeFromCapture(false);
+  } finally { await excludeFromCapture(false); }
   if (!shot) {
     restoreCaptureHiddenWindows();
     await summonTranslateWindow("", "cursor");
@@ -308,7 +320,7 @@ export async function screenshotTranslate(): Promise<void> {
     }),
   );
   capture.set({
-    shot,
+    shot, copyOnly,
     displayId: display?.id,
     originX: bounds.origin.x,
     originY: bounds.origin.y,
@@ -349,6 +361,7 @@ export async function screenshotTranslate(): Promise<void> {
 
 /** The overlay reports the user's rectangle in window points; null cancels. */
 export async function finishCapture(rect: { x: number; y: number; width: number; height: number } | null): Promise<void> {
+  const ticket=intent;
   const state = capture();
   capture.set(null);
   // The session is over either way — selected or cancelled — and the
@@ -361,25 +374,30 @@ export async function finishCapture(rect: { x: number; y: number; width: number;
   // — and a summon following right after (the OCR result landing in the
   // panel) cancels it if the user is mid-flow.
   scheduleMemoryTrim();
-  if (!state || !rect || rect.width < 4 || rect.height < 4) return;
+  if (!state) return;
+  if (!rect || rect.width < 4 || rect.height < 4) { Sys.releaseShot(); return; }
+  capturing = true;
   // Derive the conversion from what the user actually saw: the overlay
   // stretches the shot across the window (objectFit fill), so image pixels
   // per window point may differ per axis when the platform clamps the
   // window height for the taskbar.
   const scaleX = state.shot.width / state.width;
   const scaleY = state.shot.height / state.height;
-  const png = await cropShot(state.shot.file, rect.x * scaleX, rect.y * scaleY, rect.width * scaleX, rect.height * scaleY);
+  const png = await cropShot(state.shot.file, rect.x * scaleX, rect.y * scaleY, rect.width * scaleX, rect.height * scaleY).finally(() => { Sys.releaseShot(); capturing = false; });
+  if (ticket !== intent) return;
   if (!png) {
     await summonTranslateWindow("", "cursor");
     transNotice.set("裁剪截图失败");
     return;
   }
-  const ocr = await ocrPng(png, settings().ocrLanguage);
-  if (!ocr || !ocr.linesText.trim()) {
+  try {
+    const text = await recognize(png, state.copyOnly);
+    if (ticket!==intent) return;
+    if (state.copyOnly) await copyRecognized(text);
+    else await summonTranslateWindow(text,"cursor");
+  } catch (error) {
+    if(ticket!==intent) return;
     await summonTranslateWindow("", "cursor");
-    transNotice.set("没有识别到文字。\n可在设置的「通用」页调整 OCR 行为。");
-    return;
+    transNotice.set(String(error));
   }
-  const text = settings().ocrLineBreaks ? ocr.linesText.trim() : ocr.lines.map((line) => line.trim()).join(" ").trim();
-  await summonTranslateWindow(text, "cursor");
 }

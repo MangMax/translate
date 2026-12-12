@@ -143,13 +143,8 @@ export async function ocrLanguages(): Promise<string[]> {
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
-/**
- * Reads the foreground app's selection: snapshot the clipboard, send Ctrl+C,
- * poll for the change, restore the snapshot. Returns "" when nothing was
- * selected or the app refused to copy.
- */
-export async function readSelection(): Promise<string> {
-  return await (await beginSelectionCopy()).picked;
+export function mayRestore(found: string, current: string, version: number, latest: number) {
+  return version > 0 && Boolean(found) && current === found && version === latest;
 }
 
 /**
@@ -168,6 +163,7 @@ export async function readSelection(): Promise<string> {
 export async function beginSelectionCopy(): Promise<{ picked: Promise<string> }> {
   let before = "";
   let hadText = false;
+  const initialVersion = Sys.clipboardVersion();
   try {
     hadText = await Clipboard.hasText();
     if (hadText) before = await Clipboard.readText();
@@ -178,6 +174,7 @@ export async function beginSelectionCopy(): Promise<{ picked: Promise<string> }>
   // second. The UIA answer is immediate; the WM_COPY one lands on the
   // clipboard within a message-pump turn.
   let uiaText = "";
+  let sourcePid = 0;
   let wmCopySent = false;
   let terminalLike = false;
   try {
@@ -186,6 +183,7 @@ export async function beginSelectionCopy(): Promise<{ picked: Promise<string> }>
     if (typeof parsed.text === "string" && parsed.text.trim()) {
       uiaText = parsed.text.trim();
     }
+    sourcePid = parsed.pid || 0;
     wmCopySent = parsed.via === "wmcopy";
     terminalLike = parsed.terminal === true;
   } catch (error) {
@@ -194,8 +192,10 @@ export async function beginSelectionCopy(): Promise<{ picked: Promise<string> }>
   if (uiaText) {
     return { picked: Promise.resolve(uiaText) };
   }
+  if (!sourcePid || !initialVersion || (!wmCopySent && terminalLike)) return { picked: Promise.resolve("") };
   if (!wmCopySent) {
     try {
+      if (!Sys.copyOwner(sourcePid, true)) return { picked: Promise.resolve("") };
       await Sys.sendCopy();
     } catch (error) {
       console.warn("send_copy failed", error);
@@ -204,6 +204,7 @@ export async function beginSelectionCopy(): Promise<{ picked: Promise<string> }>
   }
   const picked = (async () => {
     let found = "";
+    let version = 0;
     // Escalation, measured necessary: WM_COPY is fire-and-forget into a
     // control that may silently ignore it (Chromium's render widget does),
     // and honoring the earlier "ctrl+c is harmful after WM_COPY" rule made
@@ -219,14 +220,17 @@ export async function beginSelectionCopy(): Promise<{ picked: Promise<string> }>
       if (!escalated && i >= 4) {
         escalated = true;
         try {
+          if (!Sys.copyOwner(sourcePid, true)) return "";
           await Sys.sendCopy();
         } catch {
           // Best effort: the poll below reports whatever landed.
         }
       }
       try {
+        version = Sys.clipboardVersion();
+        if (!version || version === initialVersion || !Sys.copyOwner(sourcePid, false)) continue;
         const now = await Clipboard.readText();
-        if (now && now !== before) {
+        if (now && version === Sys.clipboardVersion()) {
           found = now;
           break;
         }
@@ -236,16 +240,12 @@ export async function beginSelectionCopy(): Promise<{ picked: Promise<string> }>
     }
     // Restore the user's clipboard after a short delay, so racy writes of the
     // foreground app's own copy machinery land before the restore.
-    if (found || hadText) {
+    if (hadText && before && found && found !== before) {
       void (async () => {
         await sleep(250);
         try {
           const now = await Clipboard.readText();
-          if (before) {
-            if (now !== before) await Clipboard.writeText(before);
-          } else if (now === found) {
-            await Clipboard.writeText("");
-          }
+          if (mayRestore(found, now, version, Sys.clipboardVersion())) Sys.restoreText(version, before);
         } catch {
           // Best effort: losing the restore is a nuisance, not a failure.
         }

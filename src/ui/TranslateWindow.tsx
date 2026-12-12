@@ -1,3 +1,6 @@
+import { panelTarget } from "../core/placement";
+import { historyOpen } from "../core/history";
+import { History } from "./translate/History";
 // The one translation window. One, not two: selection, OCR and typing all
 // land in this single surface — the shape pot-desktop and STranslate both
 // converged on, because two translation windows read as two apps.
@@ -15,7 +18,7 @@ import { patchSettings, settings } from "../settings";
 import { dropdownRequest, transNotice, transPinned, transPlacement, transSeed, settingsOpen } from "../state";
 import { closeDropdown, useDropdownKeys } from "./DropdownWindow";
 import { TranslatePanel } from "./TranslatePanel";
-import { FLUENT_FONT, IconButton, IconImage, colors } from "./common";
+import { FLUENT_FONT, FluentButton, IconButton, IconImage, colors } from "./common";
 
 /** Whether the shell has ever been born: the first birth is the app's
  * startup, which primes it hidden so hotkeys always re-show a live shell. */
@@ -73,18 +76,7 @@ function usePlacement(): void {
       const persistedWidth = untracked(() => settings().panelWidth);
       const widthDelta = Math.abs(state.contentBounds.size.width - persistedWidth);
       const effectiveWidth = widthDelta > 2 ? persistedWidth : panelWidth;
-      const area = placement.area;
-      let targetX: number;
-      let targetY: number;
-      if (placement.mode === "cursor") {
-        targetX = placement.x + 16;
-        targetY = placement.y + 16;
-      } else {
-        targetX = area.x + (area.width - effectiveWidth) / 2;
-        targetY = area.y + (area.height - panelHeight) / 2 - 24;
-      }
-      targetX = Math.min(Math.max(targetX, area.x + 4), area.x + area.width - effectiveWidth - 4);
-      targetY = Math.min(Math.max(targetY, area.y + 4), area.y + area.height - panelHeight - 4);
+      const {x:targetX,y:targetY}=panelTarget(placement,effectiveWidth,panelHeight);
       // A framed window's invisible resize border is measured, not assumed:
       // position the outer frame so the content corner lands on target.
       const frameX = Math.max(0, state.contentBounds.origin.x - state.bounds.origin.x);
@@ -202,6 +194,7 @@ export function TranslateWindowContent() {
     // (Run, Command Palette) ships.
     try {
       return keymap.bind("escape", () => {
+        if (historyOpen()) { historyOpen.set(false); return; }
         win.hide();
         scheduleMemoryTrim();
       }, { overFocused: true, when: "always" });
@@ -308,6 +301,7 @@ export function TranslateWindowContent() {
         <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textPrimary, marginLeft: 8 }}>翻译</Text>
         <View class="flex-1" />
         <View desktop={{ windowDrag: false }} class="flex-row items-center">
+          <IconButton name="history" accessibilityLabel="翻译历史" compact active={historyOpen()} onPress={()=>historyOpen.set(!historyOpen())}/>
           <IconButton
             name="settings"
             accessibilityLabel="设置"
@@ -333,11 +327,12 @@ export function TranslateWindowContent() {
           />
         </View>
       </View>
-      {transNotice() ? (
+      {historyOpen() ? <History /> : transNotice() ? (
         <View class="items-center justify-center" style={[{ padding: 24, minHeight: 120 }, motion.style]}>
           <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textSecondary, textAlign: "center", lineHeight: 20 }}>
             {transNotice()}
           </Text>
+          <FluentButton small label="返回翻译" onPress={()=>transNotice.set(null)}/>
         </View>
       ) : (
         <View class="flex-1" style={[{ minHeight: 150 }, motion.style]}>

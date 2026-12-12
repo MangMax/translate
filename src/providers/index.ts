@@ -1,3 +1,4 @@
+import { isLoopback } from "../core/network";
 // The provider registry: every channel the app knows, keyed by instance id.
 // Web and keyed channels are the catalog's singletons; AI channels are
 // built from the user's instances. Both kinds are the same Provider shape —
@@ -20,8 +21,9 @@ const builtinsByKind: Record<string, Provider> = {
   baidu: baiduProvider,
 };
 
-function instanceProvider(instance: ProviderInstance): Provider | undefined {
+export function instanceProvider(instance: ProviderInstance): Provider | undefined {
   const schema = schemaOf(instance.kind);
+  if (settings().localOnly && (!(schema?.type==="ai" || instance.kind==="libre") || !isLoopback(instance.fields.endpoint ?? ""))) return undefined;
   if (!schema) return undefined;
   if (schema.type === "ai") return createAiProvider(instance);
   const plugin = pluginSchemaOf(instance.kind);
@@ -59,30 +61,8 @@ export function providerById(id: string): Provider | undefined {
   return allProviders().find((provider) => provider.id === id);
 }
 
-/** Providers usable right now (enabled, configured where keys are needed). */
-export function readyProviders(): Provider[] {
-  return allProviders().filter((provider) => provider.ready());
-}
-
 /** The priority order: enabled, ready instances in array order. Every one
  * queries in parallel; the first success in this order answers. */
 export function orderedProviders(): Provider[] {
   return allProviders().filter((provider) => provider.instance?.enabled === true && provider.ready());
-}
-
-/** Legacy static list used by the settings page before the unification;
- * kept for tests that enumerate the catalog's keyless channels. */
-export function chainProviders(): Provider[] {
-  return orderedProviders();
-}
-
-/** Legacy alias: the comparison set is the priority order itself. */
-export function compareProviders(): Provider[] {
-  return orderedProviders();
-}
-
-/** Legacy static list used by the settings page before the unification;
- * kept for tests that enumerate the catalog's keyless channels. */
-export function builtinProviders(): Provider[] {
-  return Object.values(builtinsByKind);
 }

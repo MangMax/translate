@@ -9,6 +9,18 @@ use nsh_core::prelude::*;
 use serde_json::json;
 
 mod plugins;
+mod ocr;
+use ocr::*;
+mod capture;
+use capture::*;
+#[cfg(windows)] mod clipboard;
+mod selection;
+use selection::*;
+mod windows_shell;
+use windows_shell::*;
+mod privacy;
+mod speech;
+#[cfg(windows)] mod replacement;
 
 /// What TSX imports from `app-native`.
 #[native_module("app-native")]
@@ -22,6 +34,67 @@ pub struct Sys;
 
 #[module]
 impl Sys {
+    /// Stops any previous SAPI utterance and returns the next generation.
+    pub fn stop_speech() -> u32 {
+        speech::GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst).wrapping_add(1)
+    }
+    /// Speaks locally in a worker thread.
+    pub async fn speak_local(text: String, tag: String, ticket:u32) -> Result<String,String> {
+        blocking(move || speech::play(text,tag,ticket)).await.map_err(|e|e.to_string())?
+    }
+    /// Replaces only a previously captured and revalidated Win32 selection.
+    pub async fn replace_selection(original:String, value:String) -> Result<String,String>{
+        #[cfg(windows)]
+        return blocking(move||replacement::replace(original,value)).await.map_err(|e|e.to_string())?;
+        #[cfg(not(windows))]
+        Err("unsupported".into())
+    }
+    /// Reads a dropped local raster file. Network shares and oversized files are excluded.
+    pub async fn read_image_file(path:String) -> Result<String,String>{
+        blocking(move||{
+            let p=std::path::Path::new(&path);
+            let local=matches!(p.components().next(),Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::Disk(_)));
+            if !local || !p.is_absolute() {return Err("请选择本机图片".to_string());}
+            let meta=std::fs::metadata(p).map_err(|e|e.to_string())?;
+            if !meta.is_file() || meta.len()>12*1024*1024 {return Err("图片过大".into());}
+            let data=std::fs::read(p).map_err(|e|e.to_string())?;
+            if !(data.starts_with(b"\x89PNG") || data.starts_with(b"\xff\xd8\xff") || data.starts_with(b"BM")) {return Err("仅支持 PNG、JPEG、BMP".into());}
+            Ok(base64::engine::general_purpose::STANDARD.encode(data))
+        }).await.map_err(|e|e.to_string())?
+    }
+
+    /// Protects or opens provider fields using the current Windows account.
+    pub async fn protect(value: String, decrypt: bool) -> Result<String,String> {
+        blocking(move || privacy::protect(value, decrypt)).await.map_err(|e| e.to_string())?
+    }
+    /// Distinguishes copies even when text is unchanged.
+    pub fn clipboard_version() -> u32 {
+        #[cfg(windows)]
+        unsafe { return windows::Win32::System::DataExchange::GetClipboardSequenceNumber(); }
+        #[cfg(not(windows))]
+        0
+    }
+    /// Check whether the foreground window or clipboard still belongs to the source process.
+    pub fn copy_owner(pid: u32, foreground: bool) -> bool {
+        #[cfg(windows)]
+        { return clipboard::same_process(pid, foreground); }
+        #[cfg(not(windows))]
+        false
+    }
+
+    /// Restore plain text under the clipboard lock only for the expected sequence.
+    pub fn restore_text(version: u32, text: String) -> bool {
+        #[cfg(windows)]
+        { return clipboard::restore(version, &text); }
+        #[cfg(not(windows))]
+        false
+    }
+
+    /// Closes the temporary screen image.
+    pub fn release_shot() {
+        SHOT.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+
     /// Simulates a Ctrl+C keystroke in the foreground app (copies its selection).
     pub async fn send_copy() -> Result<String, String> {
         blocking(send_copy_impl).await.map_err(|e| e.to_string())?
@@ -202,728 +275,6 @@ impl Sys {
     }
 }
 
-#[cfg(windows)]
-fn trim_memory_impl() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
-        use windows::Win32::System::Threading::GetCurrentProcess;
-        // SAFETY: both are plain calls on this process's own pseudohandle.
-        let ok = unsafe { EmptyWorkingSet(GetCurrentProcess()) };
-        if ok.is_err() {
-            return Err("EmptyWorkingSet failed".to_string());
-        }
-        return Ok(json!({"trimmed": true}).to_string());
-    }
-    #[cfg(not(windows))]
-    {
-        Ok(json!({"trimmed": false, "reason": "unsupported platform"}).to_string())
-    }
-}
-
-fn force_foreground_impl(wanted: &str) -> Result<String, String> {
-    use windows::core::BOOL;
-    use windows::Win32::Foundation::{HWND, LPARAM};
-    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
-        IsWindowVisible, SetForegroundWindow,
-    };
-
-    let pid = std::process::id();
-
-    unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let context = &mut *(lparam.0 as *mut (u32, HWND, *const u16, usize));
-        let mut window_pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
-        if window_pid != context.0 || !IsWindowVisible(hwnd).as_bool() {
-            return BOOL(1);
-        }
-        let wanted = std::slice::from_raw_parts(context.2, context.3);
-        let wanted = String::from_utf16_lossy(wanted);
-        let mut title = [0u16; 64];
-        let len = GetWindowTextW(hwnd, &mut title);
-        let title = String::from_utf16_lossy(&title[..len as usize]);
-        // Exact title match: "翻译" picks the panel, "翻译 · 截图" the
-        // capture overlay — the shells are deliberately titled apart so
-        // this lookup is never ambiguous.
-        if title == wanted {
-            context.1 = hwnd;
-            return BOOL(0);
-        }
-        BOOL(1)
-    }
-
-    let wanted_wide: Vec<u16> = wanted.encode_utf16().collect();
-    let mut context: (u32, HWND, *const u16, usize) = (pid, HWND::default(), wanted_wide.as_ptr(), wanted_wide.len());
-    unsafe {
-        let _ = EnumWindows(Some(enum_callback), LPARAM(&mut context as *mut _ as isize));
-    }
-    if context.1 == HWND::default() {
-        return Ok(json!({"foreground": false, "reason": "no window"}).to_string());
-    }
-    let hwnd = context.1;
-    unsafe {
-        // AttachThreadInput alone is not enough: measured, windows summoned
-        // without a triggering input event (e.g. the panel popping after the
-        // capture drag ends — no key was pressed) still lose the focus, and
-        // the blur watchdog then retracts them before the user can look.
-        // SetForegroundWindow also honors the process that injected the most
-        // recent input, so a modifier tap manufactures the rights the hotkey
-        // would have carried. CONTROL, not MENU: a bare Alt press-and-release
-        // activates the foreground app's menu bar and the Windows shell keys,
-        // visibly stealing the foreground back (measured); Ctrl does neither.
-        const VK_CONTROL: u8 = 0x11;
-        // But a BARE ctrl tap is a completed tap in PowerToys FindMyMouse's
-        // state machine — measured live on this machine: two of these
-        // inside GetDoubleClickTime() fire the sonar spotlight, and this
-        // function fires twice per summon (immediate + the 180ms focus
-        // retry), which is exactly the self-pairing behind "sometimes the
-        // sonar appears when the panel opens". Unlike a ctrl+c chord —
-        // whose 'c' keypress instantly re-dismisses the sonar, making the
-        // flash invisible — a bare tap has no follow-up key, so the
-        // spotlight stays on. Masking it with a throwaway, unassigned
-        // virtual key (0xE8) held across the tap dirties the tap in the
-        // sonar's state machine while the ctrl still counts as input for
-        // SetForegroundWindow's rights — measured: masked taps never pair,
-        // in either order, while unmasked ones always do.
-        const VK_UNASSIGNED_E8: u8 = 0xE8;
-        keybd_event(VK_UNASSIGNED_E8, 0, KEYBD_EVENT_FLAGS(0), 0);
-        keybd_event(VK_CONTROL, 0, KEYBD_EVENT_FLAGS(0), 0);
-        keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0);
-        keybd_event(VK_UNASSIGNED_E8, 0, KEYEVENTF_KEYUP, 0);
-        let current_thread = GetCurrentThreadId();
-        let foreground_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
-        let target_thread = GetWindowThreadProcessId(hwnd, None);
-        let _ = AttachThreadInput(current_thread, foreground_thread, true);
-        let _ = AttachThreadInput(current_thread, target_thread, true);
-        let _ = BringWindowToTop(hwnd);
-        let _ = SetForegroundWindow(hwnd);
-        let _ = AttachThreadInput(current_thread, target_thread, false);
-        let _ = AttachThreadInput(current_thread, foreground_thread, false);
-    }
-    Ok(json!({"foreground": true}).to_string())
-}
-
-#[cfg(not(windows))]
-fn force_foreground_impl(_wanted: &str) -> Result<String, String> {
-    Err("unsupported".to_owned())
-}
-
-#[cfg(windows)]
-fn exclude_from_capture_impl(apply: bool) -> Result<String, String> {
-    use windows::core::BOOL;
-    use windows::Win32::Foundation::{HWND, LPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
-
-    let pid = std::process::id();
-    let affinity = if apply { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
-    unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        use windows::Win32::UI::WindowsAndMessaging::WINDOW_DISPLAY_AFFINITY;
-        let context = &mut *(lparam.0 as *mut (u32, u32, WINDOW_DISPLAY_AFFINITY));
-        let mut window_pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
-        // No visibility filter: the clear pass must reach hidden shells
-        // too, or a window hidden while excluded would reappear still
-        // invisible to every capture tool on the machine.
-        if window_pid != context.0 {
-            return BOOL(1);
-        }
-        // WDA_EXCLUDEFROMCAPTURE, not WDA_MONITOR: MONITOR blacks the
-        // window out (the very rectangle this exists to kill), while
-        // EXCLUDE drops it from the capture entirely — the compositor
-        // renders the desktop underneath as if the window were not there.
-        if SetWindowDisplayAffinity(hwnd, context.2).is_ok() {
-            context.1 += 1;
-        }
-        BOOL(1)
-    }
-
-    let mut context: (u32, u32, windows::Win32::UI::WindowsAndMessaging::WINDOW_DISPLAY_AFFINITY) = (pid, 0, affinity);
-    unsafe {
-        let _ = EnumWindows(Some(enum_callback), LPARAM(&mut context as *mut _ as isize));
-    }
-    Ok(json!({"windows": context.1, "excluded": apply}).to_string())
-}
-
-#[cfg(not(windows))]
-fn exclude_from_capture_impl(_apply: bool) -> Result<String, String> {
-    Err("unsupported".to_owned())
-}
-
-#[cfg(windows)]
-fn suppress_zombie_shells_impl(mark: &str) -> Result<String, String> {
-    use windows::core::BOOL;
-    use windows::Win32::Foundation::{HWND, LPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId,
-        SetWindowPos, ShowWindow, HWND_BOTTOM, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
-    };
-
-    let pid = std::process::id();
-    let mark_wide: Vec<u16> = mark.encode_utf16().collect();
-
-    struct Scan {
-        pid: u32,
-        mark_ptr: *const u16,
-        mark_len: usize,
-        suppress: bool,
-        marked_seen: u32,
-        suppressed: u32,
-        hwnds: Vec<isize>,
-    }
-
-    unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let scan = &mut *(lparam.0 as *mut Scan);
-        let mut window_pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
-        if window_pid != scan.pid {
-            return BOOL(1);
-        }
-        let mut class_buf = [0u16; 64];
-        let class_len = GetClassNameW(hwnd, &mut class_buf) as usize;
-        let class_name = String::from_utf16_lossy(&class_buf[..class_len]);
-        if class_name != "NshWindow" {
-            return BOOL(1);
-        }
-        let mut title_buf = [0u16; 128];
-        let title_len = GetWindowTextW(hwnd, &mut title_buf) as usize;
-        let title = String::from_utf16_lossy(&title_buf[..title_len]);
-        let mark = String::from_utf16_lossy(std::slice::from_raw_parts(scan.mark_ptr, scan.mark_len));
-        if title == mark {
-            scan.marked_seen += 1;
-            return BOOL(1);
-        }
-        // Any OTHER shell of this process still carrying the app's plain
-        // name is the implicit zombie: the declared windows all have their
-        // own distinct titles (翻译 · 设置, 翻译 · 截图) or were just
-        // retitled to the mark, and the dropdown surface is frameless.
-        if title != "翻译" {
-            return BOOL(1);
-        }
-        if !scan.suppress {
-            // Dry-run pass: probing for the mark only. Mutating windows
-            // before the mark is confirmed hides the REAL panel (the title
-            // retitle can reach the HWND after this scan does — measured),
-            // which bricks the app's core surface.
-            return BOOL(1);
-        }
-        let _ = ShowWindow(hwnd, SW_HIDE);
-        // Park it in the minimized-window corner at 1x1: if anything ever
-        // re-shows it (the intermittency this whole dance exists for), the
-        // user sees nothing on screen no matter what.
-        let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), -32000, -32000, 1, 1, SWP_NOZORDER | SWP_NOACTIVATE);
-        // Defang it completely: an empty title keeps it out of every
-        // title-based lookup (our own force-foreground scan included), and
-        // the toolwindow style removes it from the Alt+Tab switcher and
-        // the taskbar even if something re-shows it — measured, a force-
-        // shown parked zombie still appeared in the switcher without this.
-        use windows::Win32::UI::WindowsAndMessaging::{
-            SetWindowLongPtrW, SetWindowTextW, GetWindowLongPtrW, GWL_EXSTYLE,
-        };
-        use windows::core::PCWSTR;
-        let empty: Vec<u16> = vec![0];
-        let _ = SetWindowTextW(hwnd, PCWSTR(empty.as_ptr()));
-        let exstyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exstyle | 0x80); // WS_EX_TOOLWINDOW
-        scan.suppressed += 1;
-        scan.hwnds.push(hwnd.0 as isize);
-        BOOL(1)
-    }
-
-    let mut scan = Scan {
-        pid,
-        mark_ptr: mark_wide.as_ptr(),
-        mark_len: mark_wide.len(),
-        suppress: false,
-        marked_seen: 0,
-        suppressed: 0,
-        hwnds: Vec::new(),
-    };
-    // The retitle reaches the HWND asynchronously — the caller's panel.set
-    // and this scan travel on different queues, and measured the first pass
-    // can arrive BEFORE the title does. Suppressing then would hide the
-    // REAL panel together with the zombie (it did exactly that in testing,
-    // bricking the panel for the process's lifetime). So the scan cannot
-    // run until the mark is proven visible: retry a few times, and if it
-    // never shows up, suppress NOTHING — a missed zombie is cosmetic, a
-    // hidden panel is fatal.
-    let mut attempts = 0u32;
-    loop {
-        scan.marked_seen = 0;
-        unsafe {
-            let _ = EnumWindows(Some(enum_callback), LPARAM(&mut scan as *mut Scan as isize));
-        }
-        if scan.marked_seen > 0 {
-            break;
-        }
-        attempts += 1;
-        if attempts >= 15 {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
-    if scan.marked_seen == 0 {
-        return Ok(json!({
-            "markedSeen": 0,
-            "suppressed": 0,
-            "aborted": "mark never appeared — nothing touched",
-        })
-        .to_string());
-    }
-    // The mark is confirmed on the panel: NOW the wet pass may suppress.
-    scan.suppress = true;
-    scan.marked_seen = 0;
-    unsafe {
-        let _ = EnumWindows(Some(enum_callback), LPARAM(&mut scan as *mut Scan as isize));
-    }
-    Ok(json!({
-        "markedSeen": scan.marked_seen,
-        "suppressed": scan.suppressed,
-        "hwnds": scan.hwnds,
-        "attempts": attempts + 1,
-    })
-    .to_string())
-}
-
-#[cfg(not(windows))]
-fn suppress_zombie_shells_impl(_mark: &str) -> Result<String, String> {
-    Err("unsupported".to_owned())
-}
-
-#[cfg(windows)]
-fn accent_colors_impl() -> Result<String, String> {
-    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_BINARY};
-    use windows::core::PCWSTR;
-
-    let subkey: Vec<u16> = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent\0"
-        .encode_utf16()
-        .collect();
-    let value: Vec<u16> = "AccentPalette\0".encode_utf16().collect();
-    let mut data = [0u8; 32];
-    let mut size = data.len() as u32;
-    let status = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            PCWSTR(subkey.as_ptr()),
-            PCWSTR(value.as_ptr()),
-            RRF_RT_REG_BINARY,
-            None,
-            Some(data.as_mut_ptr() as *mut _),
-            Some(&mut size),
-        )
-    };
-    if status.is_err() || size < 32 {
-        return Err("no accent palette".to_owned());
-    }
-    let hex = |i: usize| -> String {
-        // The palette stores RGBA bytes, lightest first: light3..dark3 — the
-        // direct read matches what the system actually renders (verified
-        // against the Settings app: light2 renders as-is, byte order RGBA).
-        format!("#{:02X}{:02X}{:02X}", data[i * 4], data[i * 4 + 1], data[i * 4 + 2])
-    };
-    Ok(json!({
-        "light3": hex(0),
-        "light2": hex(1),
-        "light1": hex(2),
-        "base": hex(3),
-        "dark1": hex(4),
-        "dark2": hex(5),
-        "dark3": hex(6),
-    })
-    .to_string())
-}
-
-#[cfg(not(windows))]
-fn accent_colors_impl() -> Result<String, String> {
-    Err("unsupported".to_owned())
-}
-
-#[cfg(windows)]
-fn read_selection_impl() -> Result<String, String> {
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, UIA_TextPatternId};
-    use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, SendMessageW, GUITHREADINFO, WM_COPY};
-
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
-
-    // Resolve the focused HWND first: the class name decides several lanes
-    // below (terminals must never see a ctrl+c, Chromium's UIA tree comes
-    // up lazily), and WM_COPY needs it anyway.
-    let foreground = unsafe { GetForegroundWindow() };
-    let mut focus_hwnd = windows::Win32::Foundation::HWND::default();
-    if !foreground.0.is_null() {
-        let thread = unsafe { GetWindowThreadProcessId(foreground, None) };
-        let mut info = GUITHREADINFO::default();
-        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
-        focus_hwnd = if unsafe { GetGUIThreadInfo(thread, &mut info) }.is_ok() && !info.hwndFocus.0.is_null() {
-            info.hwndFocus
-        } else {
-            unsafe { GetFocus() }
-        };
-    }
-    let mut class_buf = [0u16; 128];
-    let class_len = if focus_hwnd.0.is_null() {
-        0
-    } else {
-        unsafe { GetClassNameW(focus_hwnd, &mut class_buf) as usize }
-    };
-    let class_name = String::from_utf16_lossy(&class_buf[..class_len]);
-    // Console hosts treat ctrl+c as SIGINT, not copy: the caller must never
-    // escalate to the injected chord for them. Measured class names: the
-    // console window itself is ConsoleWindowClass, Windows Terminal's inner
-    // control is TermControl; both copy with their own chords only when a
-    // selection exists, a state we cannot probe from here.
-    let terminal_like = class_name.starts_with("ConsoleWindowClass")
-        || class_name.starts_with("TermControl")
-        || class_name.starts_with("VimConsole")
-        || class_name.starts_with("PuTTY")
-        || class_name.starts_with("mintty");
-    // Chromium exposes UIA TextPattern, but lazily: the accessibility tree
-    // is built on first demand and the first query can race it empty, so
-    // Chromium-classed focus targets get retries with settling delays.
-    let chromium_like = class_name.starts_with("Chrome_RenderWidgetHost");
-
-    // Path 1: UI Automation TextPattern on the focused element. Works while
-    // the selection is alive, no clipboard at all. In the menu-mode
-    // aftermath the focus sits on a MenuBarItem and the editor's selection
-    // is already gone, so this cleanly yields empty instead of garbage.
-    let uia_deadlines: &[u64] = if chromium_like { &[0, 140, 300] } else { &[0] };
-    let mut waited = 0u64;
-    for (index, deadline) in uia_deadlines.iter().enumerate() {
-        if index > 0 {
-            let extra = deadline.saturating_sub(waited);
-            if extra > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(extra));
-                waited = *deadline;
-            }
-        }
-        let mut found = String::new();
-        if let Ok(auto) = unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_ALL) } {
-            if let Ok(focused) = unsafe { auto.GetFocusedElement() } {
-                if let Ok(pattern) = unsafe { focused.GetCurrentPatternAs::<windows::Win32::UI::Accessibility::IUIAutomationTextPattern>(UIA_TextPatternId) } {
-                    if let Ok(ranges) = unsafe { pattern.GetSelection() } {
-                        let count = unsafe { ranges.Length() }.unwrap_or(0);
-                        for i in 0..count {
-                            if let Ok(range) = unsafe { ranges.GetElement(i) } {
-                                if let Ok(part) = unsafe { range.GetText(-1) } {
-                                    found.push_str(&String::try_from(&part).unwrap_or_default());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        let found = found.trim().to_string();
-        if !found.is_empty() {
-            return Ok(json!({"text": found, "via": "uia", "class": class_name}).to_string());
-        }
-    }
-
-    // Path 2: WM_COPY into the focused control. No keyboard involved, so
-    // the access-key menu mode cannot intercept it. It only lands where the
-    // control honors WM_COPY (edit/richedit-derived classes); an unchanged
-    // clipboard afterwards is the caller's signal to escalate to the
-    // injected ctrl+c, except for terminals where that chord interrupts.
-    if !focus_hwnd.0.is_null() {
-        const WM_COPY_WPARAM: usize = 0;
-        let _ = unsafe { SendMessageW(focus_hwnd, WM_COPY, Some(windows::Win32::Foundation::WPARAM(WM_COPY_WPARAM)), None) };
-        // The copy posts to the clipboard from the target's thread; give
-        // it one message-pump turn before the caller polls.
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        return Ok(json!({"text": "", "via": "wmcopy", "class": class_name, "terminal": terminal_like}).to_string());
-    }
-    Ok(json!({"text": "", "via": "none", "class": class_name, "terminal": terminal_like}).to_string())
-}
-
-#[cfg(not(windows))]
-fn read_selection_impl() -> Result<String, String> {
-    Err("unsupported".to_owned())
-}
-
-fn send_copy_impl() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP};
-        // PowerToys FindMyMouse fires its sonar on two ctrl taps within
-        // GetDoubleClickTime() — but its state machine resets on ANY other
-        // key while ctrl is held (measured live on this machine: a ctrl+c
-        // chord never pairs, in either order, with a clean tap), and even
-        // when the chord's ctrl-down does fire the sonar, the 'c' an
-        // instant later re-dismisses it, so the flash is invisible. The
-        // killer was the force-foreground helper's BARE ctrl tap, which
-        // completes a full tap with no follow-up key. Masking the chord
-        // with the same unassigned 0xE8 key anyway costs nothing and keeps
-        // every injection this process makes impossible to pair — the copy
-        // itself is unaffected (measured: text lands on the clipboard with
-        // the mask held).
-        // Measured against the real thing: key holds matter. A sub-30ms
-        // keypress loses the copy in some foreground apps (the keystroke
-        // must outlive a message-pump turn), while anything much longer
-        // delays the popup the user is waiting for. 40/70ms is what a fast
-        // human chord looks like and copies reliably everywhere tested.
-        const VK_CONTROL: u8 = 0x11;
-        const VK_C: u8 = 0x43;
-        const VK_UNASSIGNED_E8: u8 = 0xE8;
-        unsafe {
-            keybd_event(VK_UNASSIGNED_E8, 0, KEYBD_EVENT_FLAGS(0), 0);
-            keybd_event(VK_CONTROL, 0, KEYBD_EVENT_FLAGS(0), 0);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(40));
-        unsafe {
-            keybd_event(VK_C, 0, KEYBD_EVENT_FLAGS(0), 0);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(70));
-        unsafe {
-            keybd_event(VK_C, 0, KEYEVENTF_KEYUP, 0);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(15));
-        unsafe {
-            keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0);
-            keybd_event(VK_UNASSIGNED_E8, 0, KEYEVENTF_KEYUP, 0);
-        }
-        return Ok(json!({"ok": true}).to_string());
-    }
-    #[cfg(not(windows))]
-    {
-        use enigo::{Direction, Enigo, Key, Keyboard, Settings};
-        let mut enigo = Enigo::new(&Settings::default()).map_err(|e| format!("enigo: {e:?}"))?;
-        enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
-        std::thread::sleep(std::time::Duration::from_millis(25));
-        enigo.key(Key::Unicode('c'), Direction::Click).map_err(|e| e.to_string())?;
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string())?;
-    }
-    Ok(json!({"ok": true}).to_string())
-}
-
-fn cursor_position_impl() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::Foundation::POINT;
-        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-        let mut point = POINT::default();
-        unsafe {
-            GetCursorPos(&mut point).map_err(|e| e.to_string())?;
-        }
-        return Ok(json!({"x": point.x, "y": point.y}).to_string());
-    }
-    #[cfg(not(windows))]
-    {
-        Err("unsupported".to_owned())
-    }
-}
-
-fn screenshot_impl(index: i32) -> Result<String, String> {
-    let monitors = xcap::Monitor::all().map_err(|e| format!("capture: {e}"))?;
-    if monitors.is_empty() {
-        return Err("no monitor".to_owned());
-    }
-    let mut pick = 0usize;
-    if index >= 0 {
-        pick = (index as usize).min(monitors.len() - 1);
-    } else if let Ok(pos) = cursor_position_impl() {
-        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&pos) {
-            let cx = v["x"].as_i64().unwrap_or(0);
-            let cy = v["y"].as_i64().unwrap_or(0);
-            for (i, m) in monitors.iter().enumerate() {
-                let (mx, my) = (m.x().unwrap_or(0) as i64, m.y().unwrap_or(0) as i64);
-                let (mw, mh) = (m.width().unwrap_or(0) as i64, m.height().unwrap_or(0) as i64);
-                if cx >= mx && cx < mx + mw && cy >= my && cy < my + mh {
-                    pick = i;
-                    break;
-                }
-            }
-        }
-    }
-    let monitor = &monitors[pick];
-    let image = monitor.capture_image().map_err(|e| format!("capture: {e}"))?;
-    let (width, height) = (image.width(), image.height());
-    // BMP over PNG: the encode is a byte shuffle instead of a compression
-    // pass (a full-screen capture is hotkey latency the user feels), and the
-    // size guarantee below is exact because BMP does not compress. The alpha
-    // byte goes away — a screenshot is opaque, and some BMP readers distrust
-    // a 32-bit bitmap's alpha channel.
-    let rgb: Vec<u8> = image
-        .as_raw()
-        .chunks_exact(4)
-        .flat_map(|px| [px[0], px[1], px[2]])
-        .collect();
-    drop(image);
-    let mut bytes: Vec<u8> = Vec::new();
-    image::codecs::bmp::BmpEncoder::new(&mut bytes)
-        .write_image(&rgb, width, height, image::ExtendedColorType::Rgb8.into())
-        .map_err(|e| format!("bmp: {e}"))?;
-    drop(rgb);
-    // The loader's encoded-bytes cache keys files by path with no mtime
-    // check, and this file is overwritten at a fixed path on every capture.
-    // Anything up to a quarter of its 32 MiB budget is kept, so a read of the
-    // previous capture's bytes would serve forever; padding past 8.6 MiB
-    // makes every capture ineligible for the cache and the bytes on disk the
-    // only bytes there are. BMP readers stop at the pixel array's end, so
-    // the trailing zeros decode exactly the image they follow.
-    const MIN_CACHE_BYPASS: usize = 8_800_000;
-    if bytes.len() < MIN_CACHE_BYPASS {
-        bytes.resize(MIN_CACHE_BYPASS, 0);
-    }
-    let temp = std::env::var("TEMP").unwrap_or_else(|_| ".".to_owned());
-    let path = format!("{temp}\\yiguang-shot.bmp");
-    std::fs::write(&path, &bytes).map_err(|e| format!("write shot: {e}"))?;
-    Ok(json!({
-        "file": path,
-        "width": width,
-        "height": height,
-        "x": monitor.x().unwrap_or(0),
-        "y": monitor.y().unwrap_or(0),
-        "scale": monitor.scale_factor().unwrap_or(1.0),
-        "monitors": monitors.len(),
-    })
-    .to_string())
-}
-
-fn crop_file_impl(path: &str, x: u32, y: u32, width: u32, height: u32) -> Result<String, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("read shot: {e}"))?;
-    let image = image::load_from_memory(&bytes)
-        .map_err(|e| format!("decode shot: {e}"))?
-        .to_rgba8();
-    crop_image_impl(image, x, y, width, height)
-}
-
-fn crop_impl(png: &str, x: u32, y: u32, width: u32, height: u32) -> Result<String, String> {
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(png)
-        .map_err(|e| format!("base64: {e}"))?;
-    let image = image::load_from_memory(&bytes)
-        .map_err(|e| format!("png: {e}"))?
-        .to_rgba8();
-    crop_image_impl(image, x, y, width, height)
-}
-
-fn crop_image_impl(
-    image: image::RgbaImage,
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
-) -> Result<String, String> {
-    let x = x.min(image.width().saturating_sub(1));
-    let y = y.min(image.height().saturating_sub(1));
-    let width = width.min(image.width() - x).max(1);
-    let height = height.min(image.height() - y).max(1);
-    let mut cropped = image::imageops::crop_imm(&image, x, y, width, height).to_image();
-    // OCR reads small screen text poorly; upscale tight crops toward ~1400 px wide.
-    let upscale = (1400.0 / width as f32).min(3.0);
-    let (mut width, mut height) = (width, height);
-    if upscale > 1.05 {
-        width = ((width as f32) * upscale) as u32;
-        height = ((height as f32) * upscale) as u32;
-        cropped = image::imageops::resize(&cropped, width, height, image::imageops::FilterType::Triangle);
-    }
-    let mut out: Vec<u8> = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut out)
-        .write_image(cropped.as_raw(), width, height, image::ExtendedColorType::Rgba8.into())
-        .map_err(|e| format!("png: {e}"))?;
-    // Debug: keep the last crop on disk so misalignment reports have evidence.
-    if cfg!(debug_assertions) {
-        if let Ok(temp) = std::env::var("TEMP") {
-            let _ = std::fs::write(format!("{temp}\\yiguang-crop.png"), &out);
-        }
-    }
-    Ok(json!({
-        "png": base64::engine::general_purpose::STANDARD.encode(&out),
-        "width": width,
-        "height": height,
-    })
-    .to_string())
-}
-
-fn ocr_impl(png: &str, lang: &str) -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        return windows_ocr(png, lang);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (png, lang);
-        Err("unsupported".to_owned())
-    }
-}
-
-#[cfg(windows)]
-fn windows_ocr(png: &str, lang: &str) -> Result<String, String> {
-    use windows::Globalization::Language;
-    use windows::Graphics::Imaging::{BitmapDecoder, SoftwareBitmap};
-    use windows::Media::Ocr::OcrEngine;
-    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
-
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(png)
-        .map_err(|e| format!("base64: {e}"))?;
-
-    let stream = InMemoryRandomAccessStream::new().map_err(|e| e.to_string())?;
-    let writer = DataWriter::CreateDataWriter(&stream).map_err(|e| e.to_string())?;
-    writer.WriteBytes(&bytes).map_err(|e| e.to_string())?;
-    writer.StoreAsync().map_err(|e| e.to_string())?.join().map_err(|e| e.to_string())?;
-    writer.DetachStream().map_err(|e| e.to_string())?;
-    stream.Seek(0).map_err(|e| e.to_string())?;
-
-    let decoder = BitmapDecoder::CreateAsync(&stream)
-        .map_err(|e| e.to_string())?
-        .join()
-        .map_err(|e| e.to_string())?;
-    let bitmap: SoftwareBitmap = decoder
-        .GetSoftwareBitmapAsync()
-        .map_err(|e| e.to_string())?
-        .join()
-        .map_err(|e| e.to_string())?;
-
-    let engine = if lang == "auto" || lang.is_empty() {
-        OcrEngine::TryCreateFromUserProfileLanguages().map_err(|e| e.to_string())
-    } else {
-        let language = Language::CreateLanguage(&windows::core::HSTRING::from(lang)).map_err(|e| e.to_string())?;
-        OcrEngine::TryCreateFromLanguage(&language).map_err(|e| e.to_string())
-    }
-    .map_err(|e| format!("ocr engine: {e}"))?;
-
-    let result = engine
-        .RecognizeAsync(&bitmap)
-        .map_err(|e| e.to_string())?
-        .join()
-        .map_err(|e| e.to_string())?;
-    let text = result.Text().map_err(|e| e.to_string())?.to_string_lossy();
-    let mut lines: Vec<String> = Vec::new();
-    for line in result.Lines().map_err(|e| e.to_string())? {
-        lines.push(line.Text().map_err(|e| e.to_string())?.to_string_lossy());
-    }
-    Ok(json!({
-        "text": text,
-        "lines": lines,
-        "linesText": lines.join("\n"),
-    })
-    .to_string())
-}
-
-fn ocr_languages_impl() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        use windows::Media::Ocr::OcrEngine;
-        let mut tags: Vec<String> = Vec::new();
-        for language in OcrEngine::AvailableRecognizerLanguages().map_err(|e| e.to_string())? {
-            tags.push(language.LanguageTag().map_err(|e| e.to_string())?.to_string_lossy());
-        }
-        return Ok(json!(tags).to_string());
-    }
-    #[cfg(not(windows))]
-    {
-        Ok(json!([] as Vec<String>).to_string())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -936,25 +287,31 @@ mod tests {
 
     #[test]
     fn ocr_reads_test_image() {
-        let path = format!("{}\\ocr-test.png", std::env::var("TEMP").unwrap());
-        let bytes = std::fs::read(&path).expect("run the powershell probe first to make ocr-test.png");
-        let png = base64::engine::general_purpose::STANDARD.encode(&bytes);
-        let out = ocr_impl(&png, "auto").expect("ocr");
-        println!("ocr(auto): {out}");
-        if let Ok(zh) = ocr_impl(&png, "zh-Hans") {
-            println!("ocr(zh-Hans): {zh}");
+        let image = image::RgbaImage::from_pixel(120,60,image::Rgba([255,255,255,255]));
+        let raw = crop_image_impl(image,0,0,100,50).unwrap();
+        let result: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(result["width"],300);
+        if ocr_languages_impl().unwrap_or_default().len() > 2 {
+            let out = ocr_impl(result["png"].as_str().unwrap(),"auto").unwrap();
+            assert!(out.contains("linesText"));
         }
     }
 
     #[test]
-    fn screenshot_captures_primary() {
-        let out = screenshot_impl(-1).expect("screenshot");
-        let parsed: serde_json::Value = serde_json::from_str(&out).unwrap();
-        println!(
-            "shot: {}x{} at ({},{}) scale {} monitors {}",
-            parsed["width"], parsed["height"], parsed["x"], parsed["y"], parsed["scale"], parsed["monitors"]
-        );
-        assert!(parsed["width"].as_u64().unwrap() > 0);
+    fn shot_file_is_released() {
+        let path = std::env::temp_dir().join(format!("yiguang-test-{}.bmp",std::process::id()));
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            opts.custom_flags(0x04000000);
+        }
+        *SHOT.lock().unwrap()=Some(opts.open(&path).unwrap());
+        std::fs::read(&path).unwrap();
+        Sys::release_shot();
+        #[cfg(windows)] assert!(!path.exists());
+        #[cfg(not(windows))] std::fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -9,6 +9,10 @@ export interface TranslateRequest {
   /** Catalog tag. */
   to: string;
   signal?: AbortSignal;
+  action?: string;
+  customAction?: string;
+  glossary?: string;
+  image?: string;
   /** Incremental output (AI streaming providers). */
   onDelta?: (text: string) => void;
 }

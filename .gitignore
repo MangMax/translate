@@ -1,2 +1,10 @@
 .nsh/
 target/
+__pycache__/
+*.log
+/check_out.txt
+/pack090_log.txt
+/pkg_out.txt
+/combo*.png
+/r2*.png
+/*.py
