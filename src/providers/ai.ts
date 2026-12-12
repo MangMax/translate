@@ -1,0 +1,360 @@
+// AI translation channels in three wire protocols: OpenAI chat-completions
+// (OpenAI, DeepSeek, Zhipu, Moonshot, OpenRouter, local Ollama / LM Studio),
+// Anthropic messages (Claude and compatible services) and Google's native
+// generateContent (Gemini). One instance picks its format; translation
+// streams tokens whenever the wire allows it and the runtime delivers the
+// body incrementally.
+import { languageName } from "../languages";
+import type { ProviderInstance } from "../settings";
+import { TranslateError, type Provider, type TranslateRequest, type TranslateResult } from "./types";
+
+export const DEFAULT_SYSTEM_PROMPT =
+  "你是一个专业的翻译引擎。只输出译文本身，不要输出任何解释、注音、注释或引号。保持原文的格式、换行和标点风格。";
+
+const DEFAULT_PROMPT_TEMPLATE = "将以下文本翻译成{targetName}：\n\n{text}";
+
+export function buildPrompt(instance: ProviderInstance, request: TranslateRequest): { system: string; user: string } {
+  const targetName = `${languageName(request.to)}（${request.to}）`;
+  let system = DEFAULT_SYSTEM_PROMPT;
+  const extra = (instance.systemPrompt ?? "").trim();
+  if (extra) system += `\n${extra}`;
+  const template = (instance.promptTemplate ?? "").trim() || DEFAULT_PROMPT_TEMPLATE;
+  const user = template
+    .replaceAll("{targetName}", targetName)
+    .replaceAll("{target}", request.to)
+    .replaceAll("{source}", request.from === "auto" ? "自动检测" : languageName(request.from))
+    .replaceAll("{text}", request.text);
+  return { system, user };
+}
+
+function trimSlash(url: string): string {
+  return url.trim().replace(/\/+$/, "");
+}
+
+/** Parses one SSE stream, feeding decoded chunk payloads to `onPayload`. */
+async function readSse(response: Response, onPayload: (data: any) => void): Promise<void> {
+  const body = response.body;
+  if (!body) throw new TranslateError("ai", "响应没有流");
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split("\n");
+    buffer = events.pop() ?? "";
+    for (const line of events) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const payload = trimmed.slice(5).trim();
+      if (payload === "[DONE]") continue;
+      try {
+        onPayload(JSON.parse(payload));
+      } catch {
+        // Partial JSON line; the next read completes it.
+      }
+    }
+  }
+}
+
+// ---------- OpenAI wire ----------
+
+function openaiUrl(endpoint: string): string {
+  const base = trimSlash(endpoint);
+  if (base.endsWith("/chat/completions")) return base;
+  return `${base}/chat/completions`;
+}
+
+async function translateOpenAi(instance: ProviderInstance, request: TranslateRequest): Promise<TranslateResult> {
+  const { system, user } = buildPrompt(instance, request);
+  const useStream = instance.stream !== false && typeof request.onDelta === "function";
+  const payload = {
+    model: (instance.fields.model ?? "").trim(),
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: user },
+    ],
+    temperature: typeof instance.temperature === "number" ? instance.temperature : 0.3,
+    stream: useStream,
+  };
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const key = (instance.fields.apiKey ?? "").trim();
+  if (key) headers.Authorization = `Bearer ${key}`;
+  const response = await fetch(openaiUrl(instance.fields.endpoint ?? ""), {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+    signal: request.signal,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new TranslateError(instance.id, `HTTP ${response.status}: ${text.slice(0, 200)}`);
+  }
+  if (useStream) {
+    let output = "";
+    await readSse(response, (chunk) => {
+      const delta = chunk?.choices?.[0]?.delta?.content;
+      if (typeof delta === "string" && delta) {
+        output += delta;
+        request.onDelta!(output);
+      }
+    });
+    if (output.trim()) return { text: output.trim() };
+    throw new TranslateError(instance.id, "流式响应为空");
+  }
+  const data = await response.json();
+  const text = data?.choices?.[0]?.message?.content;
+  if (typeof text !== "string" || !text.trim()) {
+    throw new TranslateError(instance.id, "空译文或意外的响应格式");
+  }
+  const trimmed = text.trim();
+  request.onDelta?.(trimmed);
+  return { text: trimmed };
+}
+
+// ---------- Anthropic wire ----------
+
+function anthropicUrl(endpoint: string): string {
+  const base = trimSlash(endpoint);
+  if (base.endsWith("/messages")) return base;
+  if (base.endsWith("/v1")) return `${base}/messages`;
+  return `${base}/v1/messages`;
+}
+
+async function translateAnthropic(instance: ProviderInstance, request: TranslateRequest): Promise<TranslateResult> {
+  const { system, user } = buildPrompt(instance, request);
+  const useStream = instance.stream !== false && typeof request.onDelta === "function";
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "anthropic-version": "2023-06-01",
+  };
+  const key = (instance.fields.apiKey ?? "").trim();
+  if (key) headers["x-api-key"] = key;
+  const payload: Record<string, unknown> = {
+    model: (instance.fields.model ?? "").trim(),
+    max_tokens: 4096,
+    system,
+    messages: [{ role: "user", content: user }],
+    stream: useStream,
+  };
+  if (typeof instance.temperature === "number") payload.temperature = instance.temperature;
+  const response = await fetch(anthropicUrl(instance.fields.endpoint ?? ""), {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+    signal: request.signal,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new TranslateError(instance.id, `HTTP ${response.status}: ${text.slice(0, 200)}`);
+  }
+  if (useStream) {
+    let output = "";
+    await readSse(response, (chunk) => {
+      if (chunk?.type !== "content_block_delta") return;
+      const delta = chunk?.delta?.text;
+      if (typeof delta === "string" && delta) {
+        output += delta;
+        request.onDelta!(output);
+      }
+    });
+    if (output.trim()) return { text: output.trim() };
+    throw new TranslateError(instance.id, "流式响应为空");
+  }
+  const data = await response.json();
+  const parts = data?.content;
+  const text = Array.isArray(parts) ? parts.map((part: any) => (part?.type === "text" ? String(part.text ?? "") : "")).join("") : "";
+  if (!text.trim()) throw new TranslateError(instance.id, "空译文或意外的响应格式");
+  const trimmed = text.trim();
+  request.onDelta?.(trimmed);
+  return { text: trimmed };
+}
+
+// ---------- Google (Gemini) wire ----------
+
+function googleBase(endpoint: string): string {
+  const base = trimSlash(endpoint);
+  if (base.endsWith("/v1beta")) return base;
+  return `${base}/v1beta`;
+}
+
+async function translateGoogle(instance: ProviderInstance, request: TranslateRequest): Promise<TranslateResult> {
+  const { system, user } = buildPrompt(instance, request);
+  const useStream = instance.stream !== false && typeof request.onDelta === "function";
+  const key = (instance.fields.apiKey ?? "").trim();
+  const model = (instance.fields.model ?? "").trim();
+  const method = useStream ? "streamGenerateContent?alt=sse" : "generateContent";
+  const sep = useStream ? "&" : "?";
+  const url = `${googleBase(instance.fields.endpoint ?? "")}/models/${encodeURIComponent(model)}:${method}${sep}key=${encodeURIComponent(key)}`;
+  const payload = {
+    contents: [{ role: "user", parts: [{ text: user }] }],
+    systemInstruction: { parts: [{ text: system }] },
+    generationConfig: { temperature: typeof instance.temperature === "number" ? instance.temperature : 0.3 },
+  };
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: request.signal,
+  });
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new TranslateError(instance.id, `HTTP ${response.status}: ${text.slice(0, 200)}`);
+  }
+  const pickParts = (data: any): string => {
+    const parts = data?.candidates?.[0]?.content?.parts;
+    return Array.isArray(parts) ? parts.map((part: any) => String(part?.text ?? "")).join("") : "";
+  };
+  if (useStream) {
+    let output = "";
+    await readSse(response, (chunk) => {
+      const delta = pickParts(chunk);
+      if (delta) {
+        output += delta;
+        request.onDelta!(output);
+      }
+    });
+    if (output.trim()) return { text: output.trim() };
+    throw new TranslateError(instance.id, "流式响应为空");
+  }
+  const data = await response.json();
+  const text = pickParts(data);
+  if (!text.trim()) throw new TranslateError(instance.id, "空译文或意外的响应格式");
+  const trimmed = text.trim();
+  request.onDelta?.(trimmed);
+  return { text: trimmed };
+}
+
+// ---------- Model listing and capabilities ----------
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  contextTokens?: number;
+  outputTokens?: number;
+  inputModalities: string[];
+  reasoning?: boolean | "optional";
+  streaming: boolean;
+}
+
+/** Well-known model capabilities, matched by id substring: the OpenAI
+ * models endpoint reports ids only, so anything beyond the id is known
+ * here or not at all. Anthropic publishes stable context windows; Gemini
+ * reports its own per-model limits in the API response itself. */
+const KNOWN_MODELS: Array<{ match: string; info: Partial<ModelInfo> }> = [
+  { match: "gpt-5", info: { contextTokens: 400000, inputModalities: ["text", "image"], reasoning: "optional" } },
+  { match: "gpt-4o", info: { contextTokens: 128000, inputModalities: ["text", "image"] } },
+  { match: "gpt-4.1", info: { contextTokens: 1047576, inputModalities: ["text", "image"] } },
+  { match: "o1", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: true } },
+  { match: "o3", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: true } },
+  { match: "o4-mini", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: true } },
+  { match: "deepseek-reasoner", info: { contextTokens: 65536, inputModalities: ["text"], reasoning: true } },
+  { match: "deepseek-chat", info: { contextTokens: 65536, inputModalities: ["text"] } },
+  { match: "glm-4v", info: { contextTokens: 8192, inputModalities: ["text", "image"] } },
+  { match: "glm-4", info: { contextTokens: 128000, inputModalities: ["text"] } },
+  { match: "moonshot-v1-128k", info: { contextTokens: 128000, inputModalities: ["text"] } },
+  { match: "moonshot-v1-32k", info: { contextTokens: 32768, inputModalities: ["text"] } },
+  { match: "moonshot-v1-8k", info: { contextTokens: 8192, inputModalities: ["text"] } },
+  { match: "qwen-vl", info: { contextTokens: 32768, inputModalities: ["text", "image"] } },
+  { match: "qwen", info: { contextTokens: 32768, inputModalities: ["text"] } },
+  { match: "claude", info: { contextTokens: 200000, inputModalities: ["text", "image"] } },
+  { match: "gemini-2", info: { contextTokens: 1048576, inputModalities: ["text", "image", "audio", "video"] } },
+  { match: "gemini-1.5", info: { contextTokens: 2000000, inputModalities: ["text", "image", "audio", "video"] } },
+];
+
+export function inferCapabilities(id: string, base?: Partial<ModelInfo>): ModelInfo {
+  const lower = id.toLowerCase();
+  const known = KNOWN_MODELS.find((entry) => lower.includes(entry.match));
+  const reasoningKeywords = ["o1", "o3", "o4", "reasoner", "thinking", "r1"];
+  const reasoning = known?.info.reasoning ?? (reasoningKeywords.some((word) => lower.includes(word)) ? true : undefined);
+  return {
+    id,
+    name: base?.name ?? id,
+    contextTokens: base?.contextTokens ?? known?.info.contextTokens,
+    outputTokens: base?.outputTokens,
+    inputModalities: base?.inputModalities ?? known?.info.inputModalities ?? ["text"],
+    reasoning,
+    streaming: true,
+  };
+}
+
+export async function fetchModelList(instance: ProviderInstance): Promise<ModelInfo[]> {
+  const endpoint = (instance.fields.endpoint ?? "").trim();
+  const key = (instance.fields.apiKey ?? "").trim();
+  if (!endpoint) throw new TranslateError(instance.id, "未配置接口地址");
+  const format = instance.format ?? "openai";
+  if (format === "openai") {
+    const base = trimSlash(endpoint);
+    const root = base.endsWith("/chat/completions") ? base.slice(0, -"/chat/completions".length) : base;
+    const headers: Record<string, string> = {};
+    if (key) headers.Authorization = `Bearer ${key}`;
+    const response = await fetch(`${root}/models`, { headers });
+    if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      throw new TranslateError(instance.id, `HTTP ${response.status}: ${text.slice(0, 160)}`);
+    }
+    const data = await response.json();
+    const list = Array.isArray(data?.data) ? data.data : [];
+    return list
+      .map((item: any) => String(item?.id ?? ""))
+      .filter(Boolean)
+      .sort()
+      .map((id: string) => inferCapabilities(id));
+  }
+  if (format === "anthropic") {
+    const base = trimSlash(endpoint);
+    const root = base.endsWith("/v1") ? base : `${base}/v1`;
+    const headers: Record<string, string> = { "anthropic-version": "2023-06-01" };
+    if (key) headers["x-api-key"] = key;
+    const response = await fetch(`${root}/models`, { headers });
+    if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      throw new TranslateError(instance.id, `HTTP ${response.status}: ${text.slice(0, 160)}`);
+    }
+    const data = await response.json();
+    const list = Array.isArray(data?.data) ? data.data : [];
+    return list
+      .map((item: any) => inferCapabilities(String(item?.id ?? ""), { name: String(item?.display_name ?? item?.id ?? "") }))
+      .filter((info: ModelInfo) => Boolean(info.id));
+  }
+  const root = googleBase(endpoint);
+  const response = await fetch(`${root}/models?key=${encodeURIComponent(key)}&pageSize=200`);
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    throw new TranslateError(instance.id, `HTTP ${response.status}: ${text.slice(0, 160)}`);
+  }
+  const data = await response.json();
+  const list = Array.isArray(data?.models) ? data.models : [];
+  return list
+    .filter((item: any) => Array.isArray(item?.supportedGenerationMethods) && item.supportedGenerationMethods.includes("generateContent"))
+    .map((item: any) => {
+      const id = String(item?.name ?? "").replace(/^models\//, "");
+      return inferCapabilities(id, {
+        name: String(item?.displayName ?? id),
+        contextTokens: typeof item?.inputTokenLimit === "number" ? item.inputTokenLimit : undefined,
+        outputTokens: typeof item?.outputTokenLimit === "number" ? item.outputTokenLimit : undefined,
+        inputModalities: ["text", "image", "audio", "video"],
+      });
+    })
+    .filter((info: ModelInfo) => Boolean(info.id));
+}
+
+// ---------- The provider ----------
+
+export function createAiProvider(instance: ProviderInstance): Provider {
+  const format = instance.format ?? "openai";
+  const formatName = format === "openai" ? "OpenAI" : format === "anthropic" ? "Anthropic" : "Gemini";
+  return {
+    id: instance.id,
+    name: instance.name || "AI 翻译",
+    hint: `${instance.fields.model ?? "未配置模型"} · ${formatName} 格式`,
+    instance,
+    ready: () => instance.enabled && (instance.fields.endpoint ?? "").trim().length > 0 && (instance.fields.model ?? "").trim().length > 0,
+    async translate(request: TranslateRequest): Promise<TranslateResult> {
+      if (format === "anthropic") return translateAnthropic(instance, request);
+      if (format === "google") return translateGoogle(instance, request);
+      return translateOpenAi(instance, request);
+    },
+  };
+}

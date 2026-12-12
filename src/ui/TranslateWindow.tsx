@@ -1,0 +1,349 @@
+// The one translation window. One, not two: selection, OCR and typing all
+// land in this single surface — the shape pot-desktop and STranslate both
+// converged on, because two translation windows read as two apps.
+//
+// The shell is an ordinary framed Windows window wearing Mica — the same
+// construction Windows 11 Settings and PowerToys ship. Its title strip is
+// the app's own (hidden-titlebar style): icon and name on the left, the
+// settings gear and pin before the system's caption buttons, which the
+// host overlays at the right end. The strip is the drag region.
+import { Text, View, keymap, untracked } from "nsh";
+import { createMotion, effect } from "nsh";
+import { Window, currentWindow } from "nsh/desktop";
+import { cancelMemoryTrim, scheduleMemoryTrim } from "../native";
+import { patchSettings, settings } from "../settings";
+import { dropdownRequest, transNotice, transPinned, transPlacement, transSeed, settingsOpen } from "../state";
+import { closeDropdown, useDropdownKeys } from "./DropdownWindow";
+import { TranslatePanel } from "./TranslatePanel";
+import { FLUENT_FONT, IconButton, IconImage, colors } from "./common";
+
+/** Whether the shell has ever been born: the first birth is the app's
+ * startup, which primes it hidden so hotkeys always re-show a live shell. */
+let shellPrimed = false;
+
+/** The placement seq already applied. A placement is a one-shot command of
+ * the summon that issued it: once applied it is spent, and nothing — not an
+ * effect re-run, not a content remount after the window's tree churned —
+ * may re-apply it, because the user's own drags are the truth afterwards.
+ * Measured bug: interacting with the language dropdown re-ran this effect
+ * and the window snapped back to where it was summoned, discarding the
+ * drag the user had just made. */
+let placementAppliedSeq = 0;
+
+/** Positions the shell so the panel lands where the summon asked: under
+ * the cursor for selection/OCR, centered on the cursor's display for the
+ * input hotkey. The same math runs imperatively in the summon path for
+ * shells that already exist; this effect covers the first open, when the
+ * declarative window is born after the placement was already computed. */
+function usePlacement(): void {
+  effect(() => {
+    const placement = transPlacement();
+    if (!placement) return;
+    if (placement.seq <= placementAppliedSeq) return;
+    let cancelled = false;
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const place = (attempt: number) => {
+      if (cancelled || transPlacement() !== placement) return;
+      const win = Window.get("translate");
+      // UNTRACKED, load-bearing: window state is reactive, and reading it
+      // inside this effect subscribes the placement to every bounds change
+      // — including the user's own drags. Measured: dragging the window
+      // re-fired this effect and the placement snapped it straight back to
+      // where it was summoned, making the flyout immovable. The effect
+      // must depend on the placement signal alone; the first-birth retry
+      // is timer-driven, so nothing needs the state subscription.
+      const state = untracked(() => win?.state());
+      if (!win || !state) {
+        // On a first open the shell is still being born when this effect
+        // runs; retry briefly instead of dropping the placement.
+        if (attempt < 10) timers.push(setTimeout(() => place(attempt + 1), 60));
+        return;
+      }
+      // The window IS the panel: its content size is the panel size.
+      const panelWidth = Math.max(200, state.contentBounds.size.width);
+      const panelHeight = Math.max(160, state.contentBounds.size.height);
+      // Width restoration rides the placement: the shell is born with
+      // defaultSize before settings finish loading (mount and loadSettings
+      // race), so defaultSize alone cannot restore the user's width. The
+      // summon corrects it here — once per placement, never on the user's
+      // own resize, because this effect only runs for a fresh placement
+      // seq. Height is untouched: it follows the content. The placement
+      // math below uses the width the window is ABOUT to have, so a
+      // centered summon centers the corrected width, not the stale one.
+      const persistedWidth = untracked(() => settings().panelWidth);
+      const widthDelta = Math.abs(state.contentBounds.size.width - persistedWidth);
+      const effectiveWidth = widthDelta > 2 ? persistedWidth : panelWidth;
+      const area = placement.area;
+      let targetX: number;
+      let targetY: number;
+      if (placement.mode === "cursor") {
+        targetX = placement.x + 16;
+        targetY = placement.y + 16;
+      } else {
+        targetX = area.x + (area.width - effectiveWidth) / 2;
+        targetY = area.y + (area.height - panelHeight) / 2 - 24;
+      }
+      targetX = Math.min(Math.max(targetX, area.x + 4), area.x + area.width - effectiveWidth - 4);
+      targetY = Math.min(Math.max(targetY, area.y + 4), area.y + area.height - panelHeight - 4);
+      // A framed window's invisible resize border is measured, not assumed:
+      // position the outer frame so the content corner lands on target.
+      const frameX = Math.max(0, state.contentBounds.origin.x - state.bounds.origin.x);
+      const frameY = Math.max(0, state.contentBounds.origin.y - state.bounds.origin.y);
+      win.setBounds({
+        origin: {
+          x: Math.round(targetX - frameX),
+          y: Math.round(targetY - frameY),
+        },
+        size: widthDelta > 2 ? { width: persistedWidth } : undefined,
+      });
+      // Frame-vs-content asymmetry, measured on the live window with
+      // GetWindowRect/DwmGetWindowAttribute/GetClientRect: `setBounds`
+      // sizes the window's VISIBLE frame, while `contentBounds` reads the
+      // client area — 1pt narrower per side on this frame (outer 472 =
+      // invisible resize border 7 + client 456 + border 7, client inset
+      // 1pt inside the visible frame). Restoring the persisted content
+      // width as the frame width therefore lands the content 2pt short,
+      // the boundsChange listener then persists the shrunken width, and
+      // every restart repeats the cycle: −2pt per restart, forever. The
+      // exact chrome inset is not exposed, so instead of assuming it this
+      // verify pass converges empirically: once the frame settles, correct
+      // by however much the content deviates. One pass lands within a
+      // point; the deviation epsilon keeps a converged width stable, and
+      // the user's own resizes are untouched because the placement is
+      // already spent by then (the listener below only ever persists what
+      // the content actually is).
+      // One caution above all: never act on a STALE read. A pass that
+      // reads the pre-correction width estimates a nonsense inset, and a
+      // nonsense frame target can fall under minSize's clamp — measured:
+      // the width walked into the 440 floor and stayed there. A pass that
+      // cannot prove the correction landed waits instead of guessing.
+      const widthBefore = state.contentBounds.size.width;
+      let frameTarget = persistedWidth;
+      let passes = 0;
+      const verifyWidth = () => {
+        if (cancelled || transPlacement() !== placement) return;
+        passes += 1;
+        if (passes > 6) return;
+        const winState = untracked(() => win.state());
+        if (!winState) return;
+        const content = winState.contentBounds.size.width;
+        if (Math.abs(content - persistedWidth) <= 0.5) return;
+        if (Math.abs(content - widthBefore) < 0.5) {
+          // The correction has not landed in the state yet: the inset of
+          // a frame that is not there cannot be measured. Wait, never guess.
+          timers.push(setTimeout(verifyWidth, 120));
+          return;
+        }
+        const inset = frameTarget - content;
+        if (inset < 0 || inset > 40) {
+          // Mid-flight geometry (the clamp, or another resize in motion):
+          // an inset outside anything a real frame has is not a measurement.
+          timers.push(setTimeout(verifyWidth, 120));
+          return;
+        }
+        frameTarget = persistedWidth + inset;
+        win.setBounds({ size: { width: frameTarget } });
+        timers.push(setTimeout(verifyWidth, 180));
+      };
+      if (widthDelta > 2) timers.push(setTimeout(verifyWidth, 180));
+      // Spent: whatever happens to this effect or this component later,
+      // this placement never applies again.
+      placementAppliedSeq = Math.max(placementAppliedSeq, placement.seq);
+    };
+    place(0);
+    return () => {
+      cancelled = true;
+      for (const timer of timers) clearTimeout(timer);
+    };
+  });
+}
+
+export function TranslateWindowContent() {
+  const win = currentWindow();
+  // The dropdown's keyboard navigation lives here, in the owning window:
+  // the popup is a non-activating shell that never holds the focus, so
+  // the keys land in this keymap — XAML's input-only popup arrangement.
+  useDropdownKeys("translate");
+  // Frame-measured across every kind of Windows 11 transient surface at
+  // ~120fps — the system context menu, PowerToys Command Palette, and the
+  // taskbar quick-settings flyout: all of them appear fully-formed within
+  // a single frame, and disappear just as instantly. Hotkey-invoked tool
+  // popups live and die by perceived latency, and even an 83ms entrance
+  // would double the time we shaved off the summon pipeline — so there is
+  // deliberately no entrance animation here at all. The only softening is
+  // an 83ms opacity ramp (the "bare minimum fade" of the Fluent timing
+  // spec), below the threshold where it reads as motion.
+  const motion = createMotion({ initial: { opacity: 0 } });
+  effect(() => {
+    void motion.play({
+      keyframes: { opacity: [0, 1] },
+      duration: 83,
+      easing: "linear",
+    });
+  });
+  effect(() => {
+    // At app start the shell is born hidden: there is no summon pending,
+    // and pre-birthing it means the first hotkey press re-shows a living
+    // shell — the only path that takes the focus every single time.
+    if (!shellPrimed) {
+      shellPrimed = true;
+      if (!transPlacement()) win.hide();
+    }
+  });
+  usePlacement();
+  effect(() => {
+    // Escape dismisses the flyout — hidden, like every other dismissal.
+    // Both options are measured requirements, not decoration: without
+    // `overFocused` the input's own bindings win the key, and without
+    // `when: "always"` the framework withholds Escape from app bindings
+    // entirely while a text input edits (measured: F2 fired, Escape never
+    // did until both flags were set). For a transient surface Escape means
+    // dismiss even while editing — the behavior every launcher popover
+    // (Run, Command Palette) ships.
+    try {
+      return keymap.bind("escape", () => {
+        win.hide();
+        scheduleMemoryTrim();
+      }, { overFocused: true, when: "always" });
+    } catch {
+      return undefined;
+    }
+  });
+  effect(() => {
+    // The caption close button hides instead of closing (closeOnPress is
+    // off): this shell must survive every dismissal, because a re-born
+    // shell cannot take the focus in time on the next hotkey summon.
+    return win.on("closePress", () => {
+      win.hide();
+      scheduleMemoryTrim();
+    });
+  });
+  effect(() => {
+    // Width persistence: the frame's own resize border is the adjuster —
+    // no custom grip, because a framed window already ships one. The event
+    // fires once the resize settles, so the write lands once per drag, not
+    // per frame. Only the width is kept: the height follows the content.
+    // CONTENT width, not the outer frame: defaultSize and setBounds' size
+    // are content-area points while the event's `bounds` is the decorated
+    // frame — persisting the frame width and restoring it as content would
+    // grow the window by the frame thickness on every restart (measured:
+    // 16px on this frame).
+    return untracked(() => win.on("boundsChange", ({ bounds }) => {
+      const width = Math.round(untracked(() => win.state())?.contentBounds.size.width ?? bounds.size.width);
+      if (width >= 360 && width !== untracked(() => settings().panelWidth)) {
+        patchSettings({ panelWidth: width });
+      }
+    }));
+  });
+  effect(() => untracked(() => {
+    // Blur hides, never closes. This is the load-bearing detail of the
+    // whole summon pipeline: a destroyed shell takes longer to be born
+    // than the hotkey's foreground rights last (measured — fresh shells
+    // show unfocused half the time, a living shell focuses on every
+    // single re-summon). pot-desktop's window survives its hides for the
+    // same reason. The GPU memory is the price of a launcher that opens
+    // focused every time.
+    //
+    // The latch matters: the platform reports focused=false even for a
+    // shell still waiting on its first focus steal, and hiding on that
+    // report would erase the window before the user ever saw it. Only a
+    // blur AFTER the focus arrived is a real dismissal.
+    //
+    // UNTRACKED, load-bearing: state() is reactive window state, and
+    // subscribing here re-ran the whole latch on every focus flip of this
+    // window — re-arming the watchdog, re-binding the listener — the same
+    // churn that flickered the dropdown open and shut (measured there).
+    let hadFocus = win.state()?.focused ?? false;
+    let watchdog: ReturnType<typeof setTimeout> | null = null;
+    const off = win.on("focusChange", ({ focused }) => {
+      if (focused) {
+        hadFocus = true;
+        // Summoned back before the trim fired: keep everything resident.
+        cancelMemoryTrim();
+        if (watchdog) {
+          clearTimeout(watchdog);
+          watchdog = null;
+        }
+        return;
+      }
+      if (!hadFocus || transPinned()) return;
+      // A real blur — the focus left this window entirely. The dropdown
+      // can never be the cause any more (the shell is non-activating and
+      // never takes the keyboard focus), so no exemption is needed; the
+      // popup simply follows its owner out, synchronously, instead of
+      // floating over the desktop after the window beneath it vanished.
+      if (dropdownRequest()?.ownerId === "translate") closeDropdown();
+      hadFocus = false;
+      win.hide();
+      // The shell stays alive for fast re-summoning, but whatever its
+      // last frame paged in doesn't have to stay resident: trim the
+      // working set a few seconds after hiding, cancelled if the user
+      // summons anything back before then.
+      scheduleMemoryTrim();
+    });
+    // A window the focus never reached (the steal can lose to foreground
+    // rights expiring during shell creation) is unreachable clutter: the
+    // launcher answer is to retract it, not to leave it floating.
+    watchdog = setTimeout(() => {
+      if (!hadFocus && !transPinned() && !(win.state()?.focused)) win.hide();
+    }, 900);
+    return () => {
+      off();
+      if (watchdog) clearTimeout(watchdog);
+    };
+  }));
+  return (
+    <View
+      class="flex-1"
+      style={{ backgroundColor: "transparent" }}
+    >
+      {/* The hidden title bar's strip, in the arrangement of the window
+          whose material this restores: app icon and name on the left, the
+          settings gear and the pin ahead of the caption buttons. The host
+          overlays minimize/maximize/close at the right end — 138px of
+          right padding keeps the app's own buttons clear of them. The
+          whole strip is the drag region; buttons exempt themselves. */}
+      <View class="flex-row items-center" desktop={{ windowDrag: true }} style={[{ height: 36, paddingLeft: 10, paddingRight: 140 }, motion.style]}>
+        <IconImage name="translate" size={16} color={colors.textSecondary} />
+        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textPrimary, marginLeft: 8 }}>翻译</Text>
+        <View class="flex-1" />
+        <View desktop={{ windowDrag: false }} class="flex-row items-center">
+          <IconButton
+            name="settings"
+            accessibilityLabel="设置"
+            size={14}
+            compact
+            onPress={() => {
+              // The shell floats above everything, settings included —
+              // opening the settings window underneath it would hide the
+              // settings behind the panel. The translation surface is
+              // transient by design, so it steps aside; its draft and
+              // result survive in module state for the next summon.
+              win.hide();
+              settingsOpen.set(true);
+            }}
+          />
+          <IconButton
+            name={transPinned() ? "pin-tilted" : "pin"}
+            accessibilityLabel="固定窗口"
+            active={transPinned()}
+            size={14}
+            compact
+            onPress={() => transPinned.update((pinned) => !pinned)}
+          />
+        </View>
+      </View>
+      {transNotice() ? (
+        <View class="items-center justify-center" style={[{ padding: 24, minHeight: 120 }, motion.style]}>
+          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textSecondary, textAlign: "center", lineHeight: 20 }}>
+            {transNotice()}
+          </Text>
+        </View>
+      ) : (
+        <View class="flex-1" style={[{ minHeight: 150 }, motion.style]}>
+          <TranslatePanel seed={() => transSeed()} />
+        </View>
+      )}
+    </View>
+  );
+}

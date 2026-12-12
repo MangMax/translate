@@ -1,0 +1,13 @@
+{
+  "name": "翻译",
+  "id": "com.yiguang.app",
+  "version": "1.0.0",
+  "build": 1,
+  "icon": "icon.png",
+  "singleInstance": true,
+  "dependencies": {
+    "app-native": {
+      "path": "ext/app-native"
+    }
+  }
+}
