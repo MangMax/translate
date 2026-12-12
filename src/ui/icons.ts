@@ -8,6 +8,11 @@ function svg(body: string, color: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(markup)}`;
 }
 
+// Rasterize both shapes together so display scaling cannot round their origins independently.
+export function stopCircleIcon(fill: string, foreground: string): string {
+  return svg(`<circle cx="10" cy="10" r="10"/><rect x="5" y="5" width="10" height="10" rx="1.25" fill="${foreground}"/>`, fill);
+}
+
 function fluent(d: string, color: string): string {
   return svg(`<path d="${d}"/>`, color);
 }
