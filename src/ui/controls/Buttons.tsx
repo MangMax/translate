@@ -112,6 +112,7 @@ export function FluentButton(props: {
  * fill ramp on hover/press. No spotlight, no scale — those are not WinUI 3. */
 export function IconButton(props: {
   name: string;
+  tooltip?: string;
   onPress: () => void;
   size?: number;
   /** Hit-target square edge; defaults to 32, or 28 with `compact`. */
@@ -127,6 +128,7 @@ export function IconButton(props: {
   return (
     <View
       role="button"
+      tooltip={props.tooltip}
       accessibilityLabel={props.accessibilityLabel ?? props.name}
       accessibilityState={props.active ? { pressed: true } : undefined}
       onPress={props.onPress}

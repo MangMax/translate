@@ -11,7 +11,8 @@ import { describe } from "../providers/modalities";
 // residual frameless-border offset by measuring the pane itself once it
 // has laid out.
 import { Scroll, Text, View, effect, keymap, signal, untracked } from "nsh";
-import { Window, displays } from "nsh/desktop";
+import { revealOffset } from "./controls/dropdownLayout";
+import { Window } from "nsh/desktop";
 import { dropdownHighlight, dropdownLastBlurClose, dropdownRequest, type DropdownSpec } from "../state";
 import { FLUENT_FONT, accentColors, colors, radii } from "./fluent";
 import { motionTokens } from "./common";
@@ -21,11 +22,6 @@ import { motionTokens } from "./common";
  * shell, so the pane carries the same boxShadow XAML's ThemeShadow casts
  * and the shell gives it 32px of room on every side. */
 const BLEED = 32;
-/** Windows frameless shells keep an invisible resize border of ~8px per
- * side: the outer frame is content+16. The first placement assumes it and
- * the measure pass corrects whatever is actually there. */
-const FRAME_BORDER = 8;
-
 /** The flyout's shadow as XAML's ThemeShadow casts it, two layers like the
  * system menus. MEASURED on the transparent shell: boxShadow renders
  * correctly there — what killed it was sharing a view with the clipPath
@@ -84,6 +80,7 @@ export function moveDropdownHighlight(delta: number): void {
     if (!spec.items[next].disabled) break;
   }
   dropdownHighlight.set(next);
+  spec.reveal?.(next);
 }
 
 /** Chooses the highlighted row of the open dropdown, the Enter/Space
@@ -105,12 +102,13 @@ export function jumpDropdownHighlight(end: boolean): void {
     for (let index = spec.items.length - 1; index >= 0; index--) {
       if (!spec.items[index].disabled) {
         dropdownHighlight.set(index);
+        spec.reveal?.(index);
         return;
       }
     }
   } else {
     const first = spec.items.findIndex((item) => !item.disabled);
-    if (first >= 0) dropdownHighlight.set(first);
+    if (first >= 0) { dropdownHighlight.set(first); spec.reveal?.(first); }
   }
 }
 
@@ -168,17 +166,18 @@ function DropdownRow(props: {
       role="option"
       accessibilityState={{ selected: props.selected, disabled: Boolean(props.item.disabled) }}
       accessibilityLabel={props.item.capability ? props.item.title+"，"+describe(props.item.capability) : props.item.title}
-      tooltip={props.item.capability ? props.item.title+" · "+describe(props.item.capability) : undefined}
+      tooltip={props.item.capability ? props.item.title+" · "+describe(props.item.capability) : props.item.title.length > 24 ? props.item.title : undefined}
       onPress={props.item.disabled ? undefined : () => {
         props.onChoose();
       }}
-      onMouseEnter={props.onHover}
+      onMouseMove={props.onHover}
       class="flex-row items-center"
       style={[
         {
           // XAML ComboBoxItem Margin 5,2,5,2 around the row's own box.
           marginHorizontal: 5,
           marginVertical: 2,
+          height: props.stride - 4, flexShrink: 0,
           borderRadius: props.stride === 42 ? 4 : 3,
           // Keyboard highlight paints the same SubtleFillColorSecondary the
           // pointer hover does (ComboBoxItem focus visual).
@@ -240,6 +239,14 @@ function DropdownContent(props: { spec: DropdownSpec }) {
   const posAdjust = signal({ x: 0, y: 0 });
   let paneRef: any = null;
   let scrollRef: any = null;
+  let offset = spec.scrollY;
+  spec.reveal = index => {
+    const next = revealOffset(index, spec.stride, spec.paneHeight, offset);
+    if (next !== offset) {
+      offset = next;
+      scrollRef?.scrollTo({y:offset, animated:false});
+    }
+  };
   const rowRefs: Record<number, any> = {};
   let corrected = false;
 
@@ -264,7 +271,7 @@ function DropdownContent(props: { spec: DropdownSpec }) {
   //
   // Rows stride `stride` px under the flyout's 4px vertical padding; the
   // anchor centers at firstRowCenter + sel*stride relative to the pane top.
-  const firstRowCenter = spec.stride === 42 ? 25 : 22;
+  const firstRowCenter = 5 + spec.stride/2;
   const anchorCenter = Math.min(firstRowCenter + spec.selectedIndex * spec.stride - spec.scrollY, spec.paneHeight - 5);
   const anchorRatio = anchorCenter / spec.paneHeight;
   // Half-height rect centered on the anchor: insets are anchorRatio±0.25
@@ -403,12 +410,7 @@ function DropdownContent(props: { spec: DropdownSpec }) {
   // the exact light-dismiss input XAML's Popup captures at its root. The
   // pane positions itself absolutely inside, its shadow drawing into the
   // empty space around it (transparent shells composite per-pixel).
-  const hostDisplay = displays().find((item) => {
-    const b = item.visibleBounds;
-    return spec.paneX >= b.origin.x - 4 && spec.paneX < b.origin.x + b.size.width + 4;
-  }) ?? displays().find((item) => item.primary) ?? displays()[0];
-  const originX = hostDisplay?.visibleBounds.origin.x ?? 0;
-  const originY = hostDisplay?.visibleBounds.origin.y ?? 0;
+  const { x:originX, y:originY } = spec.area.origin;
   return (
     <View
       class="flex-1"
@@ -479,6 +481,7 @@ function DropdownContent(props: { spec: DropdownSpec }) {
         <Scroll
           ref={(ref: any) => (scrollRef = ref)}
           class="flex-1"
+          onScroll={e => { offset = e.offset.y; }}
           role="listbox"
           accessibilityLabel={spec.accessibilityLabel}
           accessibilityActiveDescendant={rowRefs[dropdownHighlight()] ?? null}
@@ -488,9 +491,9 @@ function DropdownContent(props: { spec: DropdownSpec }) {
               item={item}
               index={index}
               stride={spec.stride}
-              selected={index === spec.selectedIndex}
+              selected={spec.stride !== 42 && index === spec.selectedIndex}
               highlight={() => dropdownHighlight()}
-              onHover={() => dropdownHighlight.set(index)}
+              onHover={() => { if (!item.disabled && dropdownHighlight() !== index) dropdownHighlight.set(index); }}
               onChoose={() => choose(index)}
               rowRef={(ref: any) => (rowRefs[index] = ref)}
             />
@@ -522,17 +525,7 @@ export function DropdownWindowHost() {
     // land on it anywhere on the screen, which IS the light-dismiss input.
     // The content positions the pane absolutely inside; the shell's own
     // origin is the display's, so no border correction is ever needed.
-    const display = displays().find((item) => {
-      const b = item.visibleBounds;
-      return spec.paneX >= b.origin.x - 4 && spec.paneX < b.origin.x + b.size.width + 4;
-    }) ?? displays().find((item) => item.primary) ?? displays()[0];
-    if (display) {
-      const b = display.visibleBounds;
-      win.setBounds({
-        origin: { x: b.origin.x, y: b.origin.y },
-        size: { width: b.size.width, height: b.size.height },
-      });
-    }
+    win.setBounds(spec.area);
     win.show();
     // No focus(): the shell is non-activating by design — XAML's popup
     // arrangement, where the list is an input-only surface and the

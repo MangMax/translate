@@ -1,9 +1,10 @@
-import { metrics, motionTokens, COLOR_TRANSITION } from "./Buttons";
-import { Text, View, effect } from "nsh";
+import { metrics, COLOR_TRANSITION } from "./Buttons";
+import { Text, View } from "nsh";
 import { currentWindow, displays } from "nsh/desktop";
 import { LANGUAGES, languageName } from "../../languages";
 import { dropdownLastBlurClose, dropdownRequest, type DropdownItem } from "../../state";
 import { FLUENT_FONT, colors, radii } from "../fluent";
+import { displayArea, dropdownLayout } from "./dropdownLayout";
 import { IconImage } from "./Buttons";
 
 /** A WinUI ComboBox/MenuFlyout picker whose popup is its own transparent
@@ -22,7 +23,7 @@ import { IconImage } from "./Buttons";
  * screen edge. */
 let selectTokenCounter = 0;
 export function WinUISelect(props: {
-  items: import("../../state").DropdownItem[];
+  items: DropdownItem[];
   value: () => string;
   onChange: (value: string) => void;
   minWidth?: number;
@@ -32,6 +33,7 @@ export function WinUISelect(props: {
   /** A fixed trigger label, for action-style menus whose outcome does not
    * become the picker's value (the hotkey presets). */
   triggerLabel?: string;
+  triggerIcon?: string;
   /** The trigger shows this instead of the chosen row's full title — the
    * language pickers print the short name there and the bilingual row in
    * the list. */
@@ -66,70 +68,19 @@ export function WinUISelect(props: {
       return;
     }
     const items = props.items;
-    const menu = Boolean(props.triggerLabel);
-    const stride = menu ? 42 : 37;
-    const selectedIndex = Math.max(0, items.findIndex((item) => item.value === props.value()));
-    // measure()'s pagePosition and the window's contentBounds are both in
-    // points: screen point of the trigger's top-left corner.
-    const screenX = state.contentBounds.origin.x + measured.pagePosition.x;
-    const screenY = state.contentBounds.origin.y + measured.pagePosition.y;
-    const triggerW = measured.bounds.size.width;
-    const triggerH = measured.bounds.size.height;
-    const naturalHeight = 8 + items.length * stride;
-    const paneWidth = Math.max(props.popupWidth ?? 0, menu ? 132 : Math.round(triggerW));
-    const display =
-      displays().find((item) => {
-        const b = item.visibleBounds;
-        return screenX + triggerW / 2 >= b.origin.x && screenX + triggerW / 2 < b.origin.x + b.size.width && screenY >= b.origin.y - 200 && screenY < b.origin.y + b.size.height + 200;
-      }) ?? displays().find((item) => item.primary) ?? displays()[0];
-    const area = display ? display.visibleBounds : { origin: { x: 0, y: 0 }, size: { width: 2560, height: 1400 } };
-    const maxPaneHeight = Math.min(props.maxPopupHeight ?? Infinity, naturalHeight, area.size.height - 16);
-    const paneHeight = Math.min(naturalHeight, maxPaneHeight);
-
-    let paneX: number;
-    let paneY: number;
-    let scrollY = 0;
-    if (menu) {
-      // MenuFlyout: the list drops just below the trigger, end-aligned,
-      // flipping above when the screen bottom has no room.
-      paneX = screenX + triggerW - paneWidth;
-      const below = screenY + triggerH + 4;
-      paneY = below + paneHeight > area.origin.y + area.size.height - 8 ? screenY - paneHeight - 4 : below;
-    } else {
-      // ComboBox: the selected row's center covers the trigger's center.
-      // Row i's center sits at 4 + 2 + (i*stride) + (stride-4)/2 within
-      // the pane (4px flyout padding, 2px row margin), stride 37 → first
-      // center at 22.5px.
-      paneX = screenX;
-      const firstRowCenter = 22.5;
-      const triggerCenter = screenY + triggerH / 2;
-      paneY = triggerCenter - (firstRowCenter + selectedIndex * stride);
-      const minY = area.origin.y + 4;
-      const maxY = area.origin.y + area.size.height - 4 - paneHeight;
-      if (paneY < minY) {
-        // Clamped at the top: scroll the list so the row still lands on
-        // the trigger whenever the geometry allows it.
-        const deficit = minY - paneY;
-        scrollY = Math.min(deficit, Math.max(0, naturalHeight - paneHeight));
-        paneY = minY + Math.max(0, deficit - scrollY);
-      } else if (paneY > maxY) {
-        paneY = Math.max(minY, maxY);
-      }
-    }
-    paneX = Math.min(Math.max(paneX, area.origin.x + 4), Math.max(area.origin.x + 4, area.origin.x + area.size.width - paneWidth - 4));
-    paneY = Math.min(Math.max(paneY, area.origin.y + 4), Math.max(area.origin.y + 4, area.origin.y + area.size.height - paneHeight - 4));
-
+    if (!items.length) return;
+    const trigger = {
+      x: state.contentBounds.origin.x + measured.pagePosition.x,
+      y: state.contentBounds.origin.y + measured.pagePosition.y,
+      width: measured.bounds.size.width,
+      height: measured.bounds.size.height,
+    };
+    const area = displayArea(displays().map(d => d.visibleBounds), trigger) ?? state.contentBounds;
+    const selectedIndex = Math.max(0, items.findIndex(item => item.value === props.value()));
     dropdownRequest.set({
-      token,
-      ownerId: ownerWindow.id,
-      paneX: Math.round(paneX),
-      paneY: Math.round(paneY),
-      paneWidth: Math.round(paneWidth),
-      paneHeight: Math.round(paneHeight),
-      scrollY: Math.round(scrollY),
-      items: items as DropdownItem[],
-      selectedIndex,
-      stride,
+      token, ownerId:ownerWindow.id, area, items, selectedIndex,
+      ...dropdownLayout({ trigger, area, owner:state.contentBounds, items, selectedIndex,
+        menu:Boolean(props.triggerLabel || props.triggerIcon), popupWidth:props.popupWidth, maxPopupHeight:props.maxPopupHeight }),
       accessibilityLabel: props.accessibilityLabel,
       onSelect: (value: string) => props.onChange(value),
     });
@@ -138,6 +89,17 @@ export function WinUISelect(props: {
     // the host re-places, shows and focuses the shell once it exists.
   };
 
+  if (props.triggerIcon) {
+    return <View ref={(ref:any) => (triggerRef = ref)} role="button"
+      tooltip={props.accessibilityLabel} accessibilityLabel={props.accessibilityLabel}
+      accessibilityState={{expanded:dropdownRequest()?.token === token}}
+      onPress={() => void open()} class="items-center justify-center"
+      style={{width:28,height:28,borderRadius:radii.control}}
+      hoverStyle={{backgroundColor:colors.subtleHover}} activeStyle={{backgroundColor:colors.subtlePressed}}
+      focusVisibleStyle={{borderWidth:2,borderColor:colors.focusOuter}}>
+      <IconImage name={props.triggerIcon} size={16} color={colors.textSecondary}/>
+    </View>;
+  }
   return (
     <View
       ref={(ref: any) => (triggerRef = ref)}

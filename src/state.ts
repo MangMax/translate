@@ -68,6 +68,8 @@ export interface DropdownSpec {
   token: number;
   /** The owning window's id, for parenting. */
   ownerId: string;
+  area: {origin:{x:number;y:number};size:{width:number;height:number}};
+  reveal?: (index:number) => void;
   /** Where the pane's top-left corner should land on screen (points),
    * already clamped into the display, with the selected row laid over the
    * trigger for combo boxes (WinUI's item-aligned opening). */

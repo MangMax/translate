@@ -332,7 +332,10 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
                 popupWidth={490}
                 maxPopupHeight={320}
                 accessibilityLabel="选择模型"
-                triggerValue={() => item().fields.model || "选择模型"}
+                triggerValue={() => {
+                  const id = item().fields.model || "选择模型";
+                  return id.length > 26 ? id.slice(0,23)+"…" : id;
+                }}
                 items={models().map((entry) => ({ value: entry.id, title: entry.id, capability:entry }))}
                 value={() => item().fields.model ?? ""}
                 onChange={(value) => patchProviderField(item().id, "model", value)}

@@ -38,14 +38,19 @@ function TaskPicker(props:{use:Purpose; label:string}) {
     return title.length>29 ? title.slice(0,26)+"…" : title;
   };
   return <SettingsCardRow title={props.label}>
-    <WinUISelect accessibilityLabel={props.label} minWidth={180} popupWidth={420} maxPopupHeight={320}
-      items={choices().map(([value,title])=>({value,title}))} value={current} triggerValue={title}
-      onChange={value=>{
-        if (speech) {
-          stopAll();
-          patchSettings({speechId:value==="google"?"":value,localVoice:value===""});
-        } else patchSettings({[key]:value});
-      }}/>
+    <If when={choices().length===1 && choices()[0][0]===current()} else={
+      <WinUISelect accessibilityLabel={props.label} minWidth={180} popupWidth={420} maxPopupHeight={320}
+        items={choices().map(([value,title])=>({value,title}))} value={current} triggerValue={title}
+        onChange={value=>{
+          if (speech) {
+            stopAll();
+            patchSettings({speechId:value==="google"?"":value,localVoice:value===""});
+          } else patchSettings({[key]:value});
+        }}/>
+    }>
+      <Text style={{fontSize:14,color:colors.textSecondary}} accessibilityLabel={props.label+"，"+title()}
+        tooltip="在翻译渠道中启用支持图片的模型后可切换">{title()}</Text>
+    </If>
   </SettingsCardRow>;
 }
 

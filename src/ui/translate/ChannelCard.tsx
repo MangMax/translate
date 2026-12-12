@@ -3,83 +3,49 @@ import { Clipboard, Easing, Text, View, createAnimatedValue, effect, signal } fr
 import { type ChannelEntry } from "../../engine";
 import { settings, patchSettings } from "../../settings";
 import { speak, stopAll, playback } from "../../tts";
-import { ExpanderChevron, FluentSpinner, IconImage, accentColors, colors, metrics, FLUENT_FONT } from "../common";
+import { ExpanderChevron, FluentSpinner, IconImage, accentColors, colors, IconButton, WinUISelect, FLUENT_FONT } from "../common";
 import { providerWebsite, ProviderIcon } from "../providerIcons";
 import { handle, inputText, run } from "../../core/session";
 
-function CopyAction(props: { text: () => string; iconOnly?: boolean }) {
+function CopyAction(props: { text: () => string; name: string }) {
   const copied = signal(false);
-  const copy = () => {
+  const copy = async () => {
     const out = props.text();
-    if (!out) return;
-    void Clipboard.writeText(out);
+    if (!out || await Clipboard.writeText(out) === "failed") return;
     copied.set(true);
     setTimeout(() => copied.set(false), 1200);
   };
-  if (props.iconOnly) {
-    return (
-      <View
-        role="button"
-        accessibilityLabel="复制"
-        onPress={copy}
-        class="items-center justify-center"
-        style={{ width: 24, height: 24, borderRadius: 4 }}
-        hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
-        activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
-      >
-        <IconImage name={copied() ? "check" : "copy"} size={13} color={copied() ? colors.systemSuccess : colors.textTertiary} />
-      </View>
-    );
-  }
-  return (
-    <View
-      role="button"
-      accessibilityLabel="复制译文"
-      onPress={copy}
-      class="flex-row items-center justify-center"
-      style={{
-        height: 24,
-        paddingHorizontal: 8,
-        borderRadius: 4,
-        backgroundColor: "transparent",
-        transitionProperty: "background-color",
-        transitionDuration: "83ms",
-      }}
-      hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
-      activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
-    >
-      <IconImage name="copy" size={14} color={copied() ? colors.systemSuccess : colors.textSecondary} />
-      <Text style={{ fontFamily: FLUENT_FONT, fontSize: metrics.fontCaption, color: copied() ? colors.systemSuccess : colors.textSecondary, marginLeft: 6 }}>
-        {copied() ? "已复制" : "复制"}
-      </Text>
-    </View>
-  );
+  return <IconButton name={copied() ? "check" : "copy"} size={15} box={28}
+    color={copied() ? colors.systemSuccess : colors.textSecondary}
+    tooltip={copied() ? "已复制" : "复制译文"} accessibilityLabel={props.name+"，复制译文"}
+    onPress={() => void copy()}/>;
 }
 
 let nextSpeaker = 0;
-export function SpeakerButton(props: { text: () => string; tag: () => string; label: string; small?: boolean }) {
+export function SpeakerButton(props: { text: () => string; tag: () => string; label: string; channel?: string; small?: boolean }) {
   const owner = ++nextSpeaker;
-  const size = props.small ? 22 : 26;
+  const size = props.small ? 28 : 26;
   const active = () => playback()?.owner===owner && playback()?.state!=="error";
   const loading = () => active() && playback()?.state==="loading";
   const title = () => active() ? (loading() ? "正在合成，点击取消" : "正在"+props.label+"，点击停止") : props.label;
-  return <View role="button" accessibilityLabel={title()} tooltip={active() ? title()+" · "+playback()?.detail : title()}
+  return <View role="button" accessibilityLabel={props.channel ? props.channel+"，"+title() : title()} tooltip={active() ? title()+" · "+playback()?.detail : title()}
       onPress={() => {
         if (active()) { stopAll(); return; }
         const tag = props.tag();
         void speak(props.text().trim(), tag === "auto" ? "en" : tag, owner);
       }}
       class="flex-row items-center justify-center"
-      style={{ minWidth:size, height:size, borderRadius:4, gap:4,
+      focusVisibleStyle={{borderWidth:2,borderColor:colors.focusOuter}}
+      style={{ width:size, height:size, borderRadius:4,
         backgroundColor:active()?colors.subtleFillSecondary:"transparent" }}
       hoverStyle={{backgroundColor:colors.subtleFillSecondary}}
       activeStyle={{backgroundColor:colors.subtleFillTertiary}}>
-      <If when={active()} else={<IconImage name="speaker" size={props.small?14:15} color={colors.textSecondary}/>}>
-        <If when={loading()} else={<View style={{width:10,height:10,borderRadius:2,backgroundColor:accentColors().text}}/>}>
-          <FluentSpinner size={13}/>
-        </If>
-        <If when={props.small}>
-          <Text style={{color:accentColors().text,fontSize:12,paddingRight:4}}>{loading()?"合成中":"朗读中"}</Text>
+      <If when={active()} else={<IconImage name="speaker" size={16} color={colors.textSecondary}/>}>
+        <If when={loading()} else={
+          <View class="items-center justify-center" style={{width:16,height:16,borderRadius:8,backgroundColor:accentColors().defaultFill}}>
+            <View style={{width:7,height:7,borderRadius:1,backgroundColor:colors.textOnAccent}}/>
+          </View>}>
+          <FluentSpinner size={14}/>
         </If>
       </If>
     </View>;
@@ -105,7 +71,6 @@ export function ChannelRow(props: { entry: () => ChannelEntry }) {
   const entry = props.entry;
   const hovered = signal(false);
   const pressed = signal(false);
-  const more = signal(false);
   const bilingual = () => inputText() + "\n\n" + entry().text;
   const instance = () => settings().providers.find((item) => item.id === entry().id);
   const iconWebsite = () => providerWebsite(instance());
@@ -114,6 +79,7 @@ export function ChannelRow(props: { entry: () => ChannelEntry }) {
   // opens the body; a channel that fails never opens on its own — its
   // error stays a one-line header hint until the row is unfolded by hand.
   const busy = () => entry().status === "loading" || entry().status === "streaming";
+  const retry = () => entry().id === "history" ? run(inputText()) : handle()?.start(entry().id);
   const autoOpen = () => entry().status !== "error" && Boolean(entry().text) && !settings().collapsed.includes(entry().id);
 
   // The expand/collapse mechanism, the settings expander's miniaturized:
@@ -183,70 +149,88 @@ export function ChannelRow(props: { entry: () => ChannelEntry }) {
         marginBottom: settings().compact ? 3 : 8,
       }}
     >
-      <View
-        role="button"
-        accessibilityLabel={`${entry().name}译文`}
-        accessibilityState={{ expanded: expanded() }}
-        class="flex-row items-center"
-        style={{
-          minHeight: 32,
-          paddingLeft: 10,
-          paddingRight: 8,
-          borderRadius: 8,
-          transitionProperty: "colors",
-          transitionDuration: "83ms",
-        }}
-        hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
-        activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
-        onMouseEnter={() => hovered.set(true)}
-        onMouseLeave={() => {
-          hovered.set(false);
-          pressed.set(false);
-        }}
-        onPressDown={() => pressed.set(true)}
-        onPressUp={() => pressed.set(false)}
-        onPress={toggleExpanded}
-      >
-        <ProviderIcon size={16} explicit={() => instance()?.icon} website={iconWebsite()} name={() => entry().name} />
-        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginLeft: 8 }}>{entry().name}</Text>
-        {/* The channel's own progress: a small accent arc spinning while
-            the request is in flight — visible even collapsed, where it is
-            the only hint that work is happening. */}
-        <If when={entry().status === "loading" || entry().status === "streaming"}>
-          <View style={{ marginLeft: 8, width: 13, height: 13 }}>
-            <FluentSpinner size={13} />
+      <View class="flex-row items-center" style={{minHeight:34,paddingRight:5}}>
+        <View
+          role="button"
+          accessibilityLabel={`${entry().name}译文`}
+          accessibilityState={{ expanded: expanded() }}
+          class="flex-row items-center"
+          style={{
+            flex: 1, minWidth: 0, minHeight: 32,
+            paddingLeft: 10,
+            paddingRight: 8,
+            borderRadius: 8,
+            transitionProperty: "colors",
+            transitionDuration: "83ms",
+          }}
+          hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
+          activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
+          onMouseEnter={() => hovered.set(true)}
+          onMouseLeave={() => {
+            hovered.set(false);
+            pressed.set(false);
+          }}
+          onPressDown={() => pressed.set(true)}
+          onPressUp={() => pressed.set(false)}
+          onPress={toggleExpanded}
+        >
+          <ProviderIcon size={16} explicit={() => instance()?.icon} website={iconWebsite()} name={() => entry().name} />
+          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginLeft: 8, flexShrink:1, numberOfLines:1 }}>{entry().name}</Text>
+          {/* The channel's own progress: a small accent arc spinning while
+              the request is in flight — visible even collapsed, where it is
+              the only hint that work is happening. */}
+          <If when={entry().status === "loading" || entry().status === "streaming"}>
+            <View style={{ marginLeft: 8, width: 13, height: 13 }}>
+              <FluentSpinner size={13} />
+            </View>
+          </If>
+          <If when={!expanded() && entry().status === "error"}>
+            {/* The collapsed error hint is a convenience, not a necessity —
+                the full error lives one expand away in the body. Container
+                query, calibrated against the measured chrome: card content
+                is the panel width − 34pt (scroll padding 28, card border 2,
+                row padding 18, minus what the border box gives back), so
+                below a panel width of ~434pt the row is too crowded for it
+                (icon, name, spinner, copy, chevron ≈ 200pt fixed) and the
+                hint hides, leaving the header its essential elements. The
+                panel minimum is 360pt, so the query's whole 360–434 range
+                is reachable — verified live and in cq_probe.test.tsx, where
+                a hidden-by-query node leaves the layout tree entirely. */}
+            <Text class="@max-[400px]:hidden" style={{ fontFamily: FLUENT_FONT, fontSize: 11, color: colors.systemError, marginLeft: 8, flexShrink: 1, numberOfLines: 1 }}>
+              {(entry().error ?? "翻译失败").split("\n")[0]}
+            </Text>
+          </If>
+          <View class="flex-1" />
+          <If when={settings().showTiming && entry().elapsed !== undefined}>
+            <Text class="@max-[400px]:hidden" style={{color:colors.textTertiary,fontSize:11}}>{entry().cached ? "缓存" : entry().elapsed+" ms"}</Text>
+          </If>
+        </View>
+        <If when={entry().status === "done"} else={
+          <If when={entry().id !== "original"}>
+            <View role="button" accessibilityLabel={entry().name+"，"+(busy()?"停止翻译":entry().status==="idle"?"加载":"重试")}
+              style={{paddingHorizontal:8,paddingVertical:6,borderRadius:4}} hoverStyle={{backgroundColor:colors.subtleHover}}
+              onPress={() => busy() ? handle()?.cancel(entry().id) : retry()}>
+              <Text style={{fontSize:12,color:accentColors().text}}>{busy()?"停止":entry().status==="idle"?"加载":"重试"}</Text>
+            </View>
+          </If>
+        }>
+          <View class="flex-row items-center">
+            <SpeakerButton small label="朗读译文" channel={entry().name} text={() => entry().text} tag={() => handle()?.target() ?? "en"} />
+            <If when={entry().id !== "original"}>
+              <IconButton name="refresh-ccw" size={16} box={28} color={colors.textSecondary}
+                accessibilityLabel={entry().name+"，重新翻译"} tooltip="重新翻译" onPress={retry}/>
+            </If>
+            <CopyAction name={entry().name} text={() => entry().text} />
+            <WinUISelect triggerIcon="more" accessibilityLabel={entry().name+"，更多操作"} value={()=>""}
+              items={[{value:"both",title:"复制双语"},{value:"source",title:"复制原文"}]}
+              onChange={v=>void Clipboard.writeText(v==="both" ? bilingual() : inputText())}/>
           </View>
         </If>
-        <If when={!expanded() && entry().status === "error"}>
-          {/* The collapsed error hint is a convenience, not a necessity —
-              the full error lives one expand away in the body. Container
-              query, calibrated against the measured chrome: card content
-              is the panel width − 34pt (scroll padding 28, card border 2,
-              row padding 18, minus what the border box gives back), so
-              below a panel width of ~434pt the row is too crowded for it
-              (icon, name, spinner, copy, chevron ≈ 200pt fixed) and the
-              hint hides, leaving the header its essential elements. The
-              panel minimum is 360pt, so the query's whole 360–434 range
-              is reachable — verified live and in cq_probe.test.tsx, where
-              a hidden-by-query node leaves the layout tree entirely. */}
-          <Text class="@max-[400px]:hidden" style={{ fontFamily: FLUENT_FONT, fontSize: 11, color: colors.systemError, marginLeft: 8, flexShrink: 1, numberOfLines: 1 }}>
-            {(entry().error ?? "翻译失败").split("\n")[0]}
-          </Text>
-        </If>
-        <View class="flex-1" />
-        <If when={settings().showTiming && entry().elapsed !== undefined}>
-          <Text class="@max-[400px]:hidden" style={{color:colors.textTertiary,fontSize:11}}>{entry().cached ? "缓存" : entry().elapsed+" ms"}</Text>
-        </If>
-        <If when={entry().id !== "original"}>
-          <View role="button" accessibilityLabel={entry().name+(busy()?"停止":"请求")} style={{paddingHorizontal:8,paddingVertical:6}}
-              onPress={() => busy() ? handle()?.cancel(entry().id) : entry().id === "history" ? run(inputText()) : handle()?.start(entry().id)}>
-            <Text style={{fontSize:12,color:accentColors().text}}>{busy()?"停止":entry().status==="idle"?"加载":entry().status==="done"?"重译":"重试"}</Text>
-          </View>
-        </If>
-        <If when={entry().status === "done"}>
-          <CopyAction iconOnly text={() => entry().text} />
-        </If>
-        <ExpanderChevron up={() => expanded()} hovered={hovered} pressed={pressed} />
+        <View role="button" accessibilityLabel={(expanded()?"收起":"展开")+entry().name}
+          accessibilityState={{expanded:expanded()}} onPress={toggleExpanded}
+          hoverStyle={{backgroundColor:colors.subtleHover}} style={{borderRadius:4}}>
+          <ExpanderChevron up={() => expanded()} hovered={hovered} pressed={pressed} />
+        </View>
       </View>
       <View style={{ height: clipH() < 0 ? undefined : clipH() === 0 ? 0 : clipH(), overflow: "hidden" }}>
         <View
@@ -270,26 +254,6 @@ export function ChannelRow(props: { entry: () => ChannelEntry }) {
                 </If>
                 <If when={Boolean(entry().sourceRomanization)}>
                   <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textTertiary, lineHeight: 17, marginTop: 4, userSelect: "text" }}>{`原文读音 ${entry().sourceRomanization ?? ""}`}</Text>
-                </If>
-                {/* Only completed results can be spoken or copied. */}
-                <If when={entry().status === "done"}>
-                <View class="flex-row items-center" style={{ marginTop: 6, marginLeft: -6, gap: 2 }}>
-                  <SpeakerButton small label="朗读译文" text={() => entry().text} tag={() => handle()?.target() ?? "en"} />
-                  <View role="button" accessibilityLabel={entry().name+"更多操作"} accessibilityState={{expanded:more()}}
-                    onPress={()=>more.set(!more())} style={{paddingHorizontal:8,paddingVertical:4}}>
-                    <Text style={{fontSize:12,color:colors.textSecondary}}>更多</Text>
-                  </View>
-                </View>
-                <If when={more()}>
-                  <View class="flex-row items-center" style={{gap:12,paddingTop:6}}>
-                    <View role="button" accessibilityLabel="复制双语" onPress={()=>{void Clipboard.writeText(bilingual());more.set(false);}}>
-                      <Text style={{fontSize:12,color:accentColors().text}}>复制双语</Text>
-                    </View>
-                    <View role="button" accessibilityLabel="复制原文" onPress={()=>{void Clipboard.writeText(inputText());more.set(false);}}>
-                      <Text style={{fontSize:12,color:accentColors().text}}>复制原文</Text>
-                    </View>
-                  </View>
-                </If>
                 </If>
               </View>
             }
