@@ -1,16 +1,9 @@
 import { containsCursor, panelTarget } from "./src/core/placement";
 import { expect, test } from "nsh/test";
 import { chunkText } from "./src/core/chunks";
-import { mayRestore } from "./src/native";
 import { createDebounce } from "./src/core/session";
 import { DEFAULT_SETTINGS, decodeSettings, encodeSettings } from "./src/settings";
 
-test("never restore over a more recent copy", () => {
-  expect(mayRestore("a","a",1,1)).toBe(true);
-  expect(mayRestore("a","a",1,2)).toBe(false);
-  expect(mayRestore("a","b",1,1)).toBe(false);
-  expect(mayRestore("","",1,1)).toBe(false);
-});
 test("long chunks preserve emoji at the boundary", () => {
   const text = "x".repeat(3800) + "🙂end";
   const parts = chunkText(text);

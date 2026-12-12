@@ -16,7 +16,8 @@ import { createMotion, effect } from "nsh";
 import { Window, currentWindow } from "nsh/desktop";
 import { cancelMemoryTrim, scheduleMemoryTrim } from "../native";
 import { patchSettings, settings } from "../settings";
-import { dropdownRequest, transNotice, transPinned, transPlacement, transSeed, settingsOpen } from "../state";
+import { screenshotTranslate } from "../flows";
+import { dropdownRequest, NO_SELECTION, transNotice, transPinned, transPlacement, transSeed, settingsOpen } from "../state";
 import { closeDropdown, useDropdownKeys } from "./DropdownWindow";
 import { TranslatePanel } from "./TranslatePanel";
 import { FLUENT_FONT, FluentButton, IconButton, IconImage, colors } from "./common";
@@ -333,7 +334,12 @@ export function TranslateWindowContent() {
           <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textSecondary, textAlign: "center", lineHeight: 20 }}>
             {transNotice()}
           </Text>
-          <FluentButton small label="返回翻译" onPress={()=>transNotice.set(null)}/>
+          <View class="flex-row items-center" style={{marginTop:14,gap:8}}>
+            <If when={transNotice() === NO_SELECTION}>
+              <FluentButton small accent label="截图翻译" onPress={()=>void screenshotTranslate()}/>
+            </If>
+            <FluentButton small label="返回翻译" onPress={()=>transNotice.set(null)}/>
+          </View>
         </View>
       ) : (
         <View class="flex-1" style={[{ minHeight: 150 }, motion.style]}>

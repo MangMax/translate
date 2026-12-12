@@ -73,37 +73,9 @@ impl Sys {
     pub async fn protect(value: String, decrypt: bool) -> Result<String,String> {
         blocking(move || privacy::protect(value, decrypt)).await.map_err(|e| e.to_string())?
     }
-    /// Distinguishes copies even when text is unchanged.
-    pub fn clipboard_version() -> u32 {
-        #[cfg(windows)]
-        unsafe { return windows::Win32::System::DataExchange::GetClipboardSequenceNumber(); }
-        #[cfg(not(windows))]
-        0
-    }
-    /// Check whether the foreground window or clipboard still belongs to the source process.
-    pub fn copy_owner(pid: u32, foreground: bool) -> bool {
-        #[cfg(windows)]
-        { return clipboard::same_process(pid, foreground); }
-        #[cfg(not(windows))]
-        false
-    }
-
-    /// Restore plain text under the clipboard lock only for the expected sequence.
-    pub fn restore_text(version: u32, text: String) -> bool {
-        #[cfg(windows)]
-        { return clipboard::restore(version, &text); }
-        #[cfg(not(windows))]
-        false
-    }
-
     /// Closes the temporary screen image.
     pub fn release_shot() {
         SHOT.lock().unwrap_or_else(|e| e.into_inner()).take();
-    }
-
-    /// Simulates a Ctrl+C keystroke in the foreground app (copies its selection).
-    pub async fn send_copy() -> Result<String, String> {
-        blocking(send_copy_impl).await.map_err(|e| e.to_string())?
     }
 
     /// The cursor position in physical pixels: `{"x":…,"y":…}`.
@@ -205,13 +177,7 @@ impl Sys {
         blocking(move || exclude_from_capture_impl(apply)).await.map_err(|e| e.to_string())?
     }
 
-    /// Reads the foreground app's current selection WITHOUT touching the
-    /// clipboard: UI Automation's TextPattern first (lossless, works in
-    /// browsers, UWP, WinUI and standard editors), then a WM_COPY straight
-    /// into the focused control (bypasses the keyboard entirely — an Alt+
-    /// hotkey's release puts menu-bar apps into access-key mode where any
-    /// injected ctrl+c is eaten before it can copy, measured on Windows 11
-    /// Notepad). Returns `{"text","via"}`.
+    /// Reads the original foreground selection and restores the clipboard before returning.
     pub async fn read_selection() -> Result<String, String> {
         blocking(read_selection_impl).await.map_err(|e| e.to_string())?
     }

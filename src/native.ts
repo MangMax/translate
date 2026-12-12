@@ -1,8 +1,3 @@
-// Bridge to the Rust extension (app-native) and the clipboard choreography of
-// selection translation: snapshot the clipboard, send Ctrl+C, wait for the
-// change, restore what was there. Degrades gracefully where the platform
-// does not support a piece.
-import { Clipboard } from "nsh";
 import { Sys } from "app-native";
 export interface MonitorShot {
   /** The fixed-path BMP the capture wrote in %TEMP% — the pixels never
@@ -140,119 +135,13 @@ export async function ocrLanguages(): Promise<string[]> {
   }
   return [];
 }
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-export function mayRestore(found: string, current: string, version: number, latest: number) {
-  return version > 0 && Boolean(found) && current === found && version === latest;
-}
-
-/**
- * Selection reading, three lanes in order of increasing violence. Lane one
- * is UI Automation: the text comes straight out of the focused control, no
- * clipboard, no keystrokes — and crucially it reads the selection BEFORE
- * the hotkey's Alt release can destroy it. Measured on Windows 11 Notepad:
- * an Alt+ hotkey release drops the focus onto the menu bar and the editor
- * empties its selection within ~120ms, so any strategy that copies after
- * the fact finds nothing there. Lane two is WM_COPY into the focused
- * control, which no menu mode can intercept because it never touches the
- * keyboard. Lane three is the classic injected ctrl+c for everything else
- * (terminals, legacy editors) — the window must not exist yet when it
- * fires, or the chord lands in our own input box.
- * `picked` resolves once the new text is read, or with "" if nothing came. */
-export async function beginSelectionCopy(): Promise<{ picked: Promise<string> }> {
-  let before = "";
-  let hadText = false;
-  const initialVersion = Sys.clipboardVersion();
+/** Native code captures the source window before any async clipboard work. */
+export async function readSelection(): Promise<string> {
   try {
-    hadText = await Clipboard.hasText();
-    if (hadText) before = await Clipboard.readText();
-  } catch {
-    // Reading may fail while another app holds the clipboard; go on.
-  }
-  // Lane 1 + 2 in one native round trip: UIA first, WM_COPY side effects
-  // second. The UIA answer is immediate; the WM_COPY one lands on the
-  // clipboard within a message-pump turn.
-  let uiaText = "";
-  let sourcePid = 0;
-  let wmCopySent = false;
-  let terminalLike = false;
-  try {
-    const raw = await Sys.readSelection();
-    const parsed = JSON.parse(raw);
-    if (typeof parsed.text === "string" && parsed.text.trim()) {
-      uiaText = parsed.text.trim();
-    }
-    sourcePid = parsed.pid || 0;
-    wmCopySent = parsed.via === "wmcopy";
-    terminalLike = parsed.terminal === true;
+    const result = JSON.parse(await Sys.readSelection());
+    return typeof result.text === "string" ? result.text.trim() : "";
   } catch (error) {
-    console.warn("read_selection failed", error);
+    console.warn("read_selection failed",error);
+    return "";
   }
-  if (uiaText) {
-    return { picked: Promise.resolve(uiaText) };
-  }
-  if (!sourcePid || !initialVersion || (!wmCopySent && terminalLike)) return { picked: Promise.resolve("") };
-  if (!wmCopySent) {
-    try {
-      if (!Sys.copyOwner(sourcePid, true)) return { picked: Promise.resolve("") };
-      await Sys.sendCopy();
-    } catch (error) {
-      console.warn("send_copy failed", error);
-      return { picked: Promise.resolve("") };
-    }
-  }
-  const picked = (async () => {
-    let found = "";
-    let version = 0;
-    // Escalation, measured necessary: WM_COPY is fire-and-forget into a
-    // control that may silently ignore it (Chromium's render widget does),
-    // and honoring the earlier "ctrl+c is harmful after WM_COPY" rule made
-    // Electron apps — t3code included — permanently unreadable. So when
-    // the clipboard stays unchanged past the WM_COPY settling window, the
-    // injected chord gets its turn: harmful nowhere except terminals, and
-    // those are excluded by class name. In menu-mode apps the menu eats
-    // the chord, but the WM_COPY lane already covered those; losing
-    // nothing is exactly what this escalation avoids.
-    let escalated = !wmCopySent || terminalLike;
-    for (let i = 0; i < 12; i++) {
-      await sleep(30);
-      if (!escalated && i >= 4) {
-        escalated = true;
-        try {
-          if (!Sys.copyOwner(sourcePid, true)) return "";
-          await Sys.sendCopy();
-        } catch {
-          // Best effort: the poll below reports whatever landed.
-        }
-      }
-      try {
-        version = Sys.clipboardVersion();
-        if (!version || version === initialVersion || !Sys.copyOwner(sourcePid, false)) continue;
-        const now = await Clipboard.readText();
-        if (now && version === Sys.clipboardVersion()) {
-          found = now;
-          break;
-        }
-      } catch {
-        // Clipboard busy; poll again.
-      }
-    }
-    // Restore the user's clipboard after a short delay, so racy writes of the
-    // foreground app's own copy machinery land before the restore.
-    if (hadText && before && found && found !== before) {
-      void (async () => {
-        await sleep(250);
-        try {
-          const now = await Clipboard.readText();
-          if (mayRestore(found, now, version, Sys.clipboardVersion())) Sys.restoreText(version, before);
-        } catch {
-          // Best effort: losing the restore is a nuisance, not a failure.
-        }
-      })();
-    }
-    return found.trim();
-  })();
-  return { picked };
 }
-

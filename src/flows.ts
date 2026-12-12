@@ -7,9 +7,9 @@ import { replacementSource } from "./state";
 // imports, so nothing here cycles with the components.
 import { Sys } from "app-native";
 import { Window, displays } from "nsh/desktop";
-import { beginSelectionCopy, captureScreen, cropShot, cursorPosition, excludeFromCapture, forceForeground, scheduleMemoryTrim } from "./native";
+import { readSelection, captureScreen, cropShot, cursorPosition, excludeFromCapture, forceForeground, scheduleMemoryTrim } from "./native";
 import { settings } from "./settings";
-import { capture, transNotice, transOpen, transPlacement, transSeed, type TransPlacement } from "./state";
+import { capture, NO_SELECTION, transNotice, transOpen, transPlacement, transSeed, type TransPlacement } from "./state";
 
 /** Nominal window size for first-open placement math; once the shell exists
  * its real bounds drive the clamping and centering instead. */
@@ -125,34 +125,30 @@ export async function summonTranslateWindow(seedText: string, placement: "cursor
   }, 180);
 }
 
-/** Selection translation: the copy must land BEFORE the window exists —
- * measured: the focus steal lands within ~100ms of the hotkey, and any
- * ctrl+c injected after it goes into our own input box, copying nothing.
- * So the injection happens first, then the summon; the ~130ms the copy
- * choreography costs is invisible next to the translation's own latency,
- * and a copy that never lands is the failure this ordering exists to kill. */
+/** Read before materializing the popup so the source keeps its selection. */
 let selectionBusy = false;
 let intent=0;
 export async function selectionTranslate(): Promise<void> {
   if (selectionBusy) return;
-  selectionBusy=true;
+  selectionBusy = true;
   resetSession();
   invalidateImage();
-  const ticket=++intent;
+  const ticket = ++intent;
   try {
-  transNotice.set(null);
-  const copy = await beginSelectionCopy();
-  const text = await copy.picked;
-  if (ticket!==intent) return;
-  await summonTranslateWindow("", "cursor");
-  if (text) {
-    if(ticket!==intent) return;
-    replacementSource.set(text);
-    transSeed.set(text);
-    return;
+    transNotice.set(null);
+    const text = await readSelection();
+    if (ticket !== intent) return;
+    await summonTranslateWindow("", "cursor");
+    if (ticket !== intent) return;
+    if (text) {
+      replacementSource.set(text);
+      transSeed.set(text);
+    } else {
+      transNotice.set(NO_SELECTION);
+    }
+  } finally {
+    selectionBusy = false;
   }
-  transNotice.set("没有读到选中的文本。\n请先选中文字，再按快捷键。");
-  } finally {selectionBusy=false;}
 }
 
 /** Input translation: the same window, centered on the cursor's display. */

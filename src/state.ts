@@ -10,6 +10,7 @@ export const transOpen = signal(true);
 /** A pinned window does not close when it loses the focus. */
 export const transPinned = signal(false);
 /** A notice shown instead of translation results (empty selection, failed OCR). */
+export const NO_SELECTION = "未能读取选区。可重新划词，或框选屏幕上的文字。";
 export const transNotice = signal<string | null>(null);
 /** A fresh placement request for the translation window: where the panel
  * should land, on which display, and how. A new object every summon — the

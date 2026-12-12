@@ -1,6 +1,6 @@
 # Verify the portable build without starting the app or accessing user storage.
 [CmdletBinding()]
-param([string]$Output = (Join-Path $PSScriptRoot '..\.nsh\release-1.2.1'))
+param([string]$Output = (Join-Path $PSScriptRoot '..\.nsh\release-1.2.2'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $config = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '..\nsh.json') | ConvertFrom-Json

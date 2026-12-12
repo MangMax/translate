@@ -72,7 +72,7 @@ pub(super) fn force_foreground_impl(wanted: &str) -> Result<String, String> {
         // would have carried. CONTROL, not MENU: a bare Alt press-and-release
         // activates the foreground app's menu bar and the Windows shell keys,
         // visibly stealing the foreground back (measured); Ctrl does neither.
-        super::selection::send_masked(false);
+        super::selection::send_masked(None);
         let current_thread = GetCurrentThreadId();
         let foreground_thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
         let target_thread = GetWindowThreadProcessId(hwnd, None);

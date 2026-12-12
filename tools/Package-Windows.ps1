@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     & ./tools/Build-Ocr.ps1
-    $out = '.nsh/release-1.2.1'
+    $out = '.nsh/release-1.2.2'
     $name = (Get-Content -Raw -Encoding UTF8 nsh.json | ConvertFrom-Json).name
     if ($ReuseRunner) {
         # Only use for UI or worker changes with a matching, already packaged Windows host.

@@ -1,167 +1,195 @@
 use super::*;
+#[cfg(windows)]
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, POINT, WPARAM},
+    System::Com::*,
+    UI::{Accessibility::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+};
 
 #[cfg(windows)]
-pub(super) fn read_selection_impl() -> Result<String, String> {
-    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_APARTMENTTHREADED};
-    use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation, UIA_TextPatternId};
-    use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, SendMessageTimeoutW, SMTO_ABORTIFHUNG, GUITHREADINFO, WM_COPY};
+fn window_class(hwnd: HWND) -> String {
+    let mut buf = [0;128];
+    let n = unsafe { GetClassNameW(hwnd, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
 
+#[cfg(windows)]
+fn terminal(class: &str) -> bool {
+    ["ConsoleWindowClass","TermControl","VimConsole","PuTTY","mintty",
+     "CASCADIA_HOSTING_WINDOW_CLASS","VirtualConsoleClass","org.wezfurlong.wezterm"]
+        .iter().any(|s| class.starts_with(s))
+}
+
+#[cfg(windows)]
+fn focused_window(foreground: HWND, pid: &mut u32) -> HWND {
+    let thread = unsafe { GetWindowThreadProcessId(foreground, Some(pid)) };
+    let mut info = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    if unsafe { GetGUIThreadInfo(thread, &mut info) }.is_ok() && !info.hwndFocus.0.is_null() {
+        info.hwndFocus
+    } else { foreground }
+}
+
+#[cfg(windows)]
+fn selection_in(auto: &IUIAutomation, mut node: IUIAutomationElement, pid: u32) -> Result<String,String> {
+    // An Electron link, text run or embedded editor may own focus while
+    // the containing document owns the selection. Only read selected ranges.
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
-
-    // Resolve the focused HWND first: the class name decides several lanes
-    // below (terminals must never see a ctrl+c, Chromium's UIA tree comes
-    // up lazily), and WM_COPY needs it anyway.
-    let foreground = unsafe { GetForegroundWindow() };
-    let mut pid = 0u32;
-    let mut focus_hwnd = windows::Win32::Foundation::HWND::default();
-    if !foreground.0.is_null() {
-        let thread = unsafe { GetWindowThreadProcessId(foreground, Some(&mut pid)) };
-        let mut info = GUITHREADINFO::default();
-        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
-        focus_hwnd = if unsafe { GetGUIThreadInfo(thread, &mut info) }.is_ok() && !info.hwndFocus.0.is_null() {
-            info.hwndFocus
-        } else {
-            unsafe { GetFocus() }
-        };
-    }
-    super::replacement::capture(focus_hwnd);
-    let mut class_buf = [0u16; 128];
-    let class_len = if focus_hwnd.0.is_null() {
-        0
-    } else {
-        unsafe { GetClassNameW(focus_hwnd, &mut class_buf) as usize }
-    };
-    let class_name = String::from_utf16_lossy(&class_buf[..class_len]);
-    // Console hosts treat ctrl+c as SIGINT, not copy: the caller must never
-    // escalate to the injected chord for them. Measured class names: the
-    // console window itself is ConsoleWindowClass, Windows Terminal's inner
-    // control is TermControl; both copy with their own chords only when a
-    // selection exists, a state we cannot probe from here.
-    let terminal_like = class_name.starts_with("ConsoleWindowClass")
-        || class_name.starts_with("TermControl")
-        || class_name.starts_with("VimConsole")
-        || class_name.starts_with("PuTTY")
-        || class_name.starts_with("mintty");
-    // Chromium exposes UIA TextPattern, but lazily: the accessibility tree
-    // is built on first demand and the first query can race it empty, so
-    // Chromium-classed focus targets get retries with settling delays.
-    let chromium_like = class_name.starts_with("Chrome_RenderWidgetHost");
-
-    // Path 1: UI Automation TextPattern on the focused element. Works while
-    // the selection is alive, no clipboard at all. In the menu-mode
-    // aftermath the focus sits on a MenuBarItem and the editor's selection
-    // is already gone, so this cleanly yields empty instead of garbage.
-    let uia_deadlines: &[u64] = if chromium_like { &[0, 140, 300] } else { &[0] };
-    let mut waited = 0u64;
-    for (index, deadline) in uia_deadlines.iter().enumerate() {
-        if index > 0 {
-            let extra = deadline.saturating_sub(waited);
-            if extra > 0 {
-                std::thread::sleep(std::time::Duration::from_millis(extra));
-                waited = *deadline;
+        let walker = auto.ControlViewWalker().ok();
+        for _ in 0..12 {
+            if node.CurrentProcessId().ok() != Some(pid as i32) { break; }
+            if node.CurrentIsPassword().is_ok_and(|b| b.as_bool()) {
+                return Err("密码框不支持划词".into());
             }
-        }
-        let mut found = String::new();
-        if let Ok(auto) = unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_ALL) } {
-            if let Ok(focused) = unsafe { auto.GetFocusedElement() } {
-                if let Ok(pattern) = unsafe { focused.GetCurrentPatternAs::<windows::Win32::UI::Accessibility::IUIAutomationTextPattern>(UIA_TextPatternId) } {
-                    if let Ok(ranges) = unsafe { pattern.GetSelection() } {
-                        let count = unsafe { ranges.Length() }.unwrap_or(0);
-                        for i in 0..count {
-                            if let Ok(range) = unsafe { ranges.GetElement(i) } {
-                                if let Ok(part) = unsafe { range.GetText(-1) } {
-                                    found.push_str(&String::try_from(&part).unwrap_or_default());
-                                }
+            if let Ok(pattern) = node.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId) {
+                if let Ok(ranges) = pattern.GetSelection() {
+                    let mut text = String::new();
+                    for i in 0..ranges.Length().unwrap_or(0) {
+                        if let Ok(range) = ranges.GetElement(i) {
+                            if let Ok(part) = range.GetText(-1) {
+                                text.push_str(&String::try_from(&part).unwrap_or_default());
                             }
                         }
                     }
+                    if !text.trim().is_empty() { return Ok(text.trim().to_owned()); }
+                }
+            }
+            let Some(parent) = walker.as_ref().and_then(|w| w.GetParentElement(&node).ok()) else {break};
+            node = parent;
+        }
+    }
+    Ok(String::new())
+}
+
+#[cfg(windows)]
+fn automation_text(auto: &IUIAutomation, foreground: HWND, pid:u32, point: POINT) -> Result<String,String> {
+    unsafe {
+        if let Ok(focused) = auto.GetFocusedElement() {
+            let text = selection_in(auto,focused,pid)?;
+            if !text.is_empty() {return Ok(text);}
+        }
+        if GetAncestor(WindowFromPoint(point), GA_ROOT) == foreground {
+            if let Ok(hit) = auto.ElementFromPoint(point) {
+                return selection_in(auto,hit,pid);
+            }
+        }
+    }
+    Ok(String::new())
+}
+
+#[cfg(windows)]
+fn same_target(foreground: HWND, focus: HWND, pid:u32) -> bool {
+    let mut current = 0;
+    unsafe { GetForegroundWindow() == foreground && focused_window(foreground,&mut current) == focus && current == pid }
+}
+
+#[cfg(windows)]
+pub(super) fn read_selection_impl() -> Result<String, String> {
+    let foreground = unsafe { GetForegroundWindow() };
+    if foreground.0.is_null() {return Err("没有前台窗口".into());}
+    let mut pid = 0;
+    let focus = focused_window(foreground, &mut pid);
+    let mut point = POINT::default();
+    let _ = unsafe { GetCursorPos(&mut point) };
+    super::replacement::capture(focus);
+    let class = window_class(focus);
+    let parent = window_class(foreground);
+    let chromium = class.starts_with("Chrome_") || parent.starts_with("Chrome_");
+    let console = terminal(&class) || terminal(&parent);
+    let result = |text: String, via: &str| Ok(json!({"text":text,"via":via}).to_string());
+
+    struct Apartment(bool);
+    impl Drop for Apartment {
+        fn drop(&mut self) { if self.0 { unsafe {CoUninitialize()} } }
+    }
+    let _com = Apartment(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok());
+    let auto = unsafe { CoCreateInstance::<_, IUIAutomation>(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }.ok();
+    let read = || match auto.as_ref() {
+        Some(a) => automation_text(a,foreground,pid,point),
+        None => Ok(String::new()),
+    };
+    let candidate = read()?;
+    if !chromium && !candidate.is_empty() {return result(candidate,"uia");}
+    if !same_target(foreground,focus,pid) { return Err("原窗口或焦点已改变".into()); }
+
+    // Chromium sometimes reports text *after* a selected inline span through
+    // UIA. Prefer its own copy event. Ctrl+Insert avoids SIGINT in web terminals.
+    if let Some(mut clip) = super::clipboard::Snapshot::capture() {
+        if !chromium && same_target(foreground,focus,pid) && clip.unchanged() {
+            let _ = unsafe { SendMessageTimeoutW(focus, WM_COPY, WPARAM(0), LPARAM(0),
+                SMTO_ABORTIFHUNG, 250, None) };
+            if let Some(text) = clip.wait_text(pid,120) {return result(text,"wmcopy");}
+        }
+        if !console {
+            // Never compose Ctrl+Insert/C with the user's still-held Alt,
+            // Shift, Win or Ctrl. Abort if the user switched windows or copied.
+            let start = std::time::Instant::now();
+            while modifiers_held() && start.elapsed().as_millis() < 1200 {
+                std::thread::sleep(std::time::Duration::from_millis(12));
+            }
+            if !modifiers_held() && same_target(foreground,focus,pid) && clip.unchanged() {
+                send_masked(Some(if chromium {0x2d} else {0x43}));
+                if let Some(text) = clip.wait_text(pid,550) {
+                    if !text.is_empty() {return result(text,"copy");}
                 }
             }
         }
-        let found = found.trim().to_string();
-        if !found.is_empty() {
-            return Ok(json!({"text": found, "via": "uia", "class": class_name}).to_string());
-        }
     }
+    if !same_target(foreground,focus,pid) {return Err("原窗口或焦点已改变".into());}
+    if !candidate.is_empty() {return result(candidate,"uia");}
+    // The first UIA request starts Chromium's accessibility tree lazily.
+    if chromium {return result(read()?,"uia");}
+    result(String::new(),"none")
+}
 
-    // Path 2: WM_COPY into the focused control. No keyboard involved, so
-    // the access-key menu mode cannot intercept it. It only lands where the
-    // control honors WM_COPY (edit/richedit-derived classes); an unchanged
-    // clipboard afterwards is the caller's signal to escalate to the
-    // injected ctrl+c, except for terminals where that chord interrupts.
-    if !focus_hwnd.0.is_null() {
-        if unsafe { GetForegroundWindow() } != foreground {
-            return Err("原窗口已改变".into());
-        }
-        let _ = unsafe {
-            SendMessageTimeoutW(
-                focus_hwnd, WM_COPY, windows::Win32::Foundation::WPARAM(0),
-                windows::Win32::Foundation::LPARAM(0), SMTO_ABORTIFHUNG, 400, None,
-            )
-        };
-        // The copy posts to the clipboard from the target's thread; give
-        // it one message-pump turn before the caller polls.
-        std::thread::sleep(std::time::Duration::from_millis(30));
-        return Ok(json!({"text": "", "via": "wmcopy", "class": class_name, "terminal": terminal_like, "pid": pid}).to_string());
-    }
-    Ok(json!({"text": "", "via": "none", "class": class_name, "terminal": terminal_like, "pid": pid}).to_string())
+#[cfg(windows)]
+fn modifiers_held() -> bool {
+    [VK_MENU, VK_CONTROL, VK_SHIFT, VK_LWIN, VK_RWIN].iter()
+        .any(|vk| unsafe {GetAsyncKeyState(vk.0 as i32)} < 0)
 }
 
 #[cfg(not(windows))]
-pub(super) fn read_selection_impl() -> Result<String, String> {
-    Err("unsupported".to_owned())
-}
-
-pub(super) fn send_copy_impl() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        send_masked(true);
-        return Ok(json!({"ok": true}).to_string());
-    }
-    #[cfg(not(windows))]
-    {
-        use enigo::{Direction, Enigo, Key, Keyboard, Settings};
-        let mut enigo = Enigo::new(&Settings::default()).map_err(|e| format!("enigo: {e:?}"))?;
-        enigo.key(Key::Control, Direction::Press).map_err(|e| e.to_string())?;
-        std::thread::sleep(std::time::Duration::from_millis(25));
-        enigo.key(Key::Unicode('c'), Direction::Click).map_err(|e| e.to_string())?;
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        enigo.key(Key::Control, Direction::Release).map_err(|e| e.to_string())?;
-    }
-    Ok(json!({"ok": true}).to_string())
-}
+pub(super) fn read_selection_impl() -> Result<String,String> {Err("unsupported".into())}
 
 // FindMyMouse treats bare Ctrl taps as a double press. Bracket both
-// focus and copy with an unassigned VK. Only copy needs key dwell time.
+// foreground activation and copy with an unassigned virtual key.
 #[cfg(windows)]
-fn masked_sequence(copy:bool) -> Vec<(u8,bool,u64)> {
-    let mut steps=vec![(0xe8,false,0),(0x11,false,0)];
-    if copy {steps.extend([(0x43,false,40),(0x43,true,70)]);}
-    steps.extend([(0x11,true,if copy {15}else{0}),(0xe8,true,0)]);
+fn masked_sequence(key: Option<u8>) -> Vec<(u8,bool)> {
+    let mut steps = vec![(0xe8,false),(0x11,false)];
+    if let Some(k) = key {steps.extend([(k,false),(k,true)]);}
+    steps.extend([(0x11,true),(0xe8,true)]);
     steps
 }
 
 #[cfg(windows)]
-pub(super) fn send_masked(copy:bool) {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event,KEYBD_EVENT_FLAGS,KEYEVENTF_KEYUP};
-    for (key,up,delay) in masked_sequence(copy){
-        if delay>0 {std::thread::sleep(std::time::Duration::from_millis(delay));}
-        unsafe {keybd_event(key,0,if up {KEYEVENTF_KEYUP}else{KEYBD_EVENT_FLAGS(0)},0);}
-    }
+pub(super) fn send_masked(key: Option<u8>) {
+    let events: Vec<INPUT> = masked_sequence(key).into_iter().map(|(vk,up)| {
+        let mut flags = if up {KEYEVENTF_KEYUP} else {KEYBD_EVENT_FLAGS(0)};
+        if vk == 0x2d {flags |= KEYEVENTF_EXTENDEDKEY;}
+        INPUT {r#type:INPUT_KEYBOARD, Anonymous:INPUT_0 {ki: KEYBDINPUT {
+            wVk: VIRTUAL_KEY(vk as u16), dwFlags:flags, ..Default::default()
+        }}}
+    }).collect();
+    unsafe {SendInput(&events,std::mem::size_of::<INPUT>() as i32);}
 }
 
 #[cfg(windows)]
 #[test]
 fn no_bare_ctrl_taps(){
-    for copy in [false,true] {
-        let seq=masked_sequence(copy);
-        assert_eq!(seq[0],(0xe8,false,0));
-        assert_eq!(seq.last(),Some(&(0xe8,true,0)));
-        assert_eq!(seq[1].0,0x11);
-        assert_eq!(seq[seq.len()-2].0,0x11);
-        assert_eq!(seq.iter().filter(|s|s.0==0x43).count(),if copy {2}else{0});
+    for key in [None,Some(0x43),Some(0x2d)] {
+        let seq=masked_sequence(key);
+        assert_eq!(seq[0],(0xe8,false));
+        assert_eq!(seq.last(),Some(&(0xe8,true)));
+        assert_eq!(seq[1],(0x11,false));
+        assert_eq!(seq[seq.len()-2],(0x11,true));
+        if let Some(k)=key {assert_eq!(&seq[2..4],&[(k,false),(k,true)]);}
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn consoles_do_not_receive_copy_keystrokes() {
+    for class in ["TermControl","ConsoleWindowClass","CASCADIA_HOSTING_WINDOW_CLASS","PuTTY","mintty"] {
+        assert!(terminal(class));
+    }
+    assert!(!terminal("Chrome_RenderWidgetHostHWND"));
 }
