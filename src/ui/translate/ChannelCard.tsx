@@ -1,6 +1,5 @@
 import { AlignedText } from "./Alignment";
-import { stopCircleIcon } from "../icons";
-import { Clipboard, Easing, Image, Text, View, createAnimatedValue, effect, signal } from "nsh";
+import { Clipboard, Easing, Text, View, createAnimatedValue, effect, signal } from "nsh";
 import { type ChannelEntry } from "../../engine";
 import { settings, patchSettings } from "../../settings";
 import { speak, stopAll, playback } from "../../tts";
@@ -43,8 +42,7 @@ export function SpeakerButton(props: { text: () => string; tag: () => string; la
       activeStyle={{backgroundColor:colors.subtleFillTertiary}}>
       <If when={active()} else={<IconImage name="speaker" size={16} color={colors.textSecondary}/>}>
         <If when={loading()} else={
-          <Image accessible={false} src={stopCircleIcon(accentColors().defaultFill, colors.textOnAccent)}
-            style={{width:16,height:16}}/>}>
+          <IconImage name="stop-circle" size={16} color={accentColors().text}/>}>
           <FluentSpinner size={14}/>
         </If>
       </If>
