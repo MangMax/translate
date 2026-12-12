@@ -4,13 +4,13 @@ $ErrorActionPreference='Stop'
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     & ./tools/Build-Ocr.ps1
-    $out = '.nsh/release-1.2'
+    $out = '.nsh/release-1.2.1'
     $name = (Get-Content -Raw -Encoding UTF8 nsh.json | ConvertFrom-Json).name
     if ($ReuseRunner) {
         # Only use for UI or worker changes with a matching, already packaged Windows host.
         $hostPath = Get-Item -LiteralPath "$out/$name/$name.exe"
         $native = @(Get-ChildItem -LiteralPath ext/app-native/src -Recurse -File)
-        $native += Get-Item -LiteralPath ext/app-native/Cargo.toml,ext/app-native/Cargo.lock,nsh.json
+        $native += Get-Item -LiteralPath ext/app-native/Cargo.toml,ext/app-native/Cargo.lock,ext/ocr-worker/models.json,nsh.json
         $changed = $native | Where-Object LastWriteTimeUtc -gt $hostPath.LastWriteTimeUtc
         if ($changed) {throw 'Native code changed. Build the complete Windows package.'}
         nsh build --release -o .nsh/quick
@@ -22,7 +22,18 @@ try {
     }
     $folder = "$out/$name/ocr"
     New-Item -ItemType Directory -Path $folder -Force | Out-Null
-    Copy-Item -Path '.nsh/ocr/*.onnx','.nsh/ocr/yiguang-ocr.exe' -Destination $folder -Force
+    $manifest = Get-Content -Raw ext/ocr-worker/models.json | ConvertFrom-Json
+    foreach ($entry in $manifest) {
+        if ($entry.name -like '*_tiny.onnx') {
+            Copy-Item -LiteralPath ".nsh/ocr/$($entry.name)" -Destination $folder -Force
+        } elseif (Test-Path -LiteralPath "$folder/$($entry.name)") {
+            # Clean only known generated model files when reusing an older output directory.
+            $old = "$folder/$($entry.name)"
+            if ((Get-FileHash -LiteralPath $old).Hash -ne $entry.sha256) { throw "Unexpected model in output: $old" }
+            Remove-Item -LiteralPath $old
+        }
+    }
+    Copy-Item -LiteralPath '.nsh/ocr/yiguang-ocr.exe' -Destination $folder -Force
     New-Item -ItemType Directory -Path "$folder/licenses" -Force | Out-Null
     Copy-Item -Path '.nsh/ocr/licenses/*' -Destination "$folder/licenses" -Force
     Add-Type -AssemblyName System.IO.Compression.FileSystem

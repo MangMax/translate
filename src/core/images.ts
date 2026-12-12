@@ -1,6 +1,7 @@
 import { Sys } from "app-native";
 import { Clipboard } from "nsh";
-import { settings } from "../settings";
+import { settings, patchSettings } from "../settings";
+import { smallModel } from "./ocrModels";
 import { ocrPng } from "../native";
 import { createAiProvider } from "../providers/ai";
 import { resolveTask } from "../providers/models";
@@ -31,7 +32,15 @@ export async function recognize(base64:string, local=false) {
     return prefs.ocrLineBreaks ? result.text.trim() : mergeLines(result.text.split("\n"));
   }
   const engine=prefs.ocrBackend==="windows" ? prefs.ocrLanguage : "paddle:"+prefs.ocrBackend;
-  const ocr=await ocrPng(base64,engine);
+  let ocr=await ocrPng(base64,engine);
+  // The cache may have been removed while the app was running. Never fetch during capture.
+  if (!ocr && prefs.ocrBackend==="small" && !(await smallModel.inspect())) {
+    if (settings().ocrBackend==="small") {
+      patchSettings({ocrBackend:"tiny"});
+      smallModel.error.set("未找到完整的 Small 模型，已改用 Tiny");
+    }
+    ocr=await ocrPng(base64,"paddle:tiny");
+  }
   if (!ocr && prefs.ocrBackend!=="windows") throw new Error("本地模型加载或识别失败，请完整解压 OCR 组件或在设置里选择 Windows OCR");
   if (!ocr?.linesText.trim()) throw new Error("没有识别到文字，请检查截图或系统 OCR 语言包");
   return prefs.ocrLineBreaks ? ocr.linesText.trim() : mergeLines(ocr.lines);

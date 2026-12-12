@@ -1,6 +1,6 @@
 # Verify the portable build without starting the app or accessing user storage.
 [CmdletBinding()]
-param([string]$Output = (Join-Path $PSScriptRoot '..\.nsh\release-1.2'))
+param([string]$Output = (Join-Path $PSScriptRoot '..\.nsh\release-1.2.1'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $config = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '..\nsh.json') | ConvertFrom-Json
@@ -20,7 +20,11 @@ try {
     $expected = @("$name/$name.exe", "$name/nsh/app.json", "$name/nsh/bundle.nshc", "$name/nsh/icon.ico")
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\ext\ocr-worker\models.json') | ConvertFrom-Json
     $expected += "$name/ocr/yiguang-ocr.exe"
-    foreach ($model in $manifest) {
+    $bundled = @($manifest | Where-Object { $_.name -like '*_tiny.onnx' })
+    if ($bundled.Count -ne 2 -or ($files | Where-Object { $_.Name -like '*_small.onnx' })) {
+        throw 'The package must only ship the Tiny detector and recognizer'
+    }
+    foreach ($model in $bundled) {
         $expected += "$name/ocr/$($model.name)"
         if ((Get-FileHash -LiteralPath (Join-Path $base "$name/ocr/$($model.name)")).Hash -ne $model.sha256) {
             throw "Model checksum mismatch"

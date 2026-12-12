@@ -1,6 +1,6 @@
 # Keep the optional nightly compiler local to this project.
 [CmdletBinding()]
-param()
+param([switch]$WithSmall)
 $ErrorActionPreference = 'Stop'
 $previous = $env:RUSTUP_HOME
 Push-Location (Join-Path $PSScriptRoot '..')
@@ -20,6 +20,7 @@ try {
     if (!(Test-Path -LiteralPath "$lib/Cargo.toml")) {Expand-Archive .nsh/ocr-lib.zip .nsh/ocr-src}
     New-Item -ItemType Directory -Force .nsh/ocr | Out-Null
     foreach ($entry in (Get-Content -Raw ext/ocr-worker/models.json | ConvertFrom-Json)) {
+        if (!$WithSmall -and $entry.name -notlike '*_tiny.onnx') { continue }
         Get-VerifiedFile $entry.url ".nsh/ocr/$($entry.name)" $entry.sha256
     }
     if (!(Test-Path "$env:RUSTUP_HOME/toolchains/$toolchain-*/bin/rustc.exe")) {

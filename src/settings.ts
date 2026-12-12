@@ -1,3 +1,4 @@
+import { smallModel } from "./core/ocrModels";
 import { restrictNetwork } from "./core/network";
 import { clearCache } from "./core/cache";
 import { Sys } from "app-native";
@@ -303,6 +304,10 @@ export async function loadSettings(): Promise<void> {
           await Storage.setItem("settings.legacyBackup", await Sys.protect(raw, false));
         }
       }
+      if (merged.ocrBackend === "small" && !(await smallModel.inspect())) {
+        merged.ocrBackend = "tiny";
+        smallModel.error.set("未找到完整的 Small 模型，已改用 Tiny");
+      }
       restrictNetwork(merged.localOnly);
       settings.set(merged);
     }
@@ -316,6 +321,7 @@ export async function loadSettings(): Promise<void> {
 }
 
 export function saveSettings(next: Settings): void {
+  if (next.localOnly && !settings().localOnly) smallModel.cancel();
   if (next.localOnly !== settings().localOnly || next.privateMode !== settings().privateMode) {
     restrictNetwork(next.localOnly);
     clearCache();

@@ -1,4 +1,25 @@
-# 译光 1.2.0 · Windows 构建 3 验证记录
+# 译光 1.2.1 · Windows 构建 4 验证记录
+
+`nsh check` 通过，仍有 Rust 警告和三个导出方法的文档注释提示。`nsh test` 通过 77 项。正式便携包为 22,026,458 字节，16 个文件均通过校验。用隔离配置启动该包，实机从下拉菜单选择下载，确认下载时仍显示 Tiny，进度和取消按钮可见，校验后自动切换 Small，再手动切回 Tiny。退出测试进程并清理隔离缓存，使用原有配置启动正式版。
+
+## Small 按需下载
+
+- 便携包只包含 Tiny 检测、识别两个模型。构建机可通过 `./tools/Build-Ocr.ps1 -WithSmall` 准备对比测试数据，打包时仍只取 Tiny。校验脚本检查文件清单和压缩前后的 SHA-256。
+- 使用隔离的 `LOCALAPPDATA` 从 ModelScope 下载。首次下载至 5% 后取消，确认没有残留的半成品文件。重试后检测模型为 9,929,594 字节，识别模型为 21,234,383 字节，均通过 SHA-256，第二次调用复用缓存。独立识别进程分别从缓存和本地构建目录读取 Small 和 Tiny，均返回完整的 `OCR Tiny Small 12345`。
+- 原生测试覆盖模型清单、截断、文件超长和哈希错误。界面逻辑测试覆盖纯本地模式、重复选择、取消、失败重试、校验与激活顺序。启动和截图不会触发下载。
+
+## 复测命令
+
+```powershell
+nsh check
+nsh test
+./tools/Package-Windows.ps1
+./tools/Test-Package.ps1
+```
+
+---
+
+# 历史记录 · 译光 1.2.0 · Windows 构建 3
 
 基线为 `feb7007`。在本机退出旧版后启动便携包，确认只有一个翻译进程在运行，原快捷键仍可用。`nsh check` 通过，Rust 检查和构建仍有警告。`nsh test` 通过 71 项。用 `./tools/Package-Windows.ps1` 构建，最后一次仅更新框选界面，使用 `-ReuseRunner` 复用同版原生宿主。`./tools/Test-Package.ps1` 已核对版本、清单与 18 个文件的 SHA-256。
 
@@ -19,7 +40,7 @@
 在项目根目录准备 Python、Pillow、微软雅黑和 OCR 组件后，可用 PowerShell 复测。生成的测试只在本地运行。
 
 ```powershell
-./tools/Build-Ocr.ps1
+./tools/Build-Ocr.ps1 -WithSmall
 python tools/ocr-bench.py make
 if ($LASTEXITCODE) { throw 'Cannot generate OCR test' }
 try {

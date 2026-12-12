@@ -26,7 +26,8 @@ fn launch(size: &str) -> Result<Worker,String> {
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x08000000);
     }
-    let child = command.arg(size).current_dir(folder)
+    let models = if size == "small" { super::ocr_models::cache()? } else { folder };
+    let child = command.arg(size).current_dir(models)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn().map_err(|_| "找不到本地 OCR 组件，请完整解压便携包或选择 Windows OCR")?;
     Ok(Worker { size: size.to_owned(), child })

@@ -5,7 +5,8 @@ import { storageWarning } from "../../settings";
 import { taskModels, type Purpose } from "../../providers/models";
 import { stopAll } from "../../tts";
 import { handle, resetSession } from "../../core/session";
-import { WinUISelect } from "../common";
+import { smallModel } from "../../core/ocrModels";
+import { FluentButton, WinUISelect } from "../common";
 import type { Settings } from "../../settings";
 
 import { View } from "nsh";
@@ -48,6 +49,45 @@ function TaskPicker(props:{use:Purpose; label:string}) {
   </SettingsCardRow>;
 }
 
+function OcrPicker() {
+  const model = smallModel;
+  effect(() => { void model.inspect(); });
+  const download = () => model.ready() === false && !settings().localOnly;
+  const title = () => model.ready() === null ? "检查中…" : model.ready() ? "均衡" :
+    settings().localOnly ? "纯本地模式下未安装" : "下载 31.2 MB";
+  function choose(value: string) {
+    if (value === "tiny" || value === "windows") {
+      model.cancel();
+      patchSettings({ocrBackend:value});
+    } else if (value === "small" || value === "download") {
+      void model.select(value === "download", () => settings().localOnly, () => patchSettings({ocrBackend:"small"}));
+    }
+  }
+  return <View style={{gap:2}}>
+    <SettingsCardRow title="本机 OCR 引擎">
+      <WinUISelect accessibilityLabel="本机 OCR 引擎" minWidth={180} popupWidth={300}
+        value={()=>settings().ocrBackend} onChange={choose}
+        items={[
+          {value:"tiny", title:"PP-OCRv6 Tiny · 轻量"},
+          {value:download() ? "download" : "small", title:"PP-OCRv6 Small · "+title(),
+            disabled:model.busy() || model.ready()===null || (!model.ready() && settings().localOnly)},
+          {value:"windows", title:"Windows OCR"},
+        ]}/>
+    </SettingsCardRow>
+    <If when={model.progress()!==null}>
+      <SettingsCardRow title={model.cancelling() ? "正在取消下载…" : "正在下载 Small · "+model.progress()+"%"}
+        description="来源为 ModelScope，校验通过后自动启用">
+        <FluentButton label="取消" accessibilityLabel="取消下载 Small" disabled={model.cancelling()} onPress={model.cancel}/>
+      </SettingsCardRow>
+    </If>
+    <If when={!!model.error()}>
+      <SettingsCardRow title={model.error()}>
+        <If when={download()}><FluentButton label="下载 Small" accessibilityLabel="重新下载 Small，31.2 MB" onPress={()=>choose("download")}/></If>
+      </SettingsCardRow>
+    </If>
+  </View>;
+}
+
 export function GeneralPage() {
   const langs = signal<string[]>([]);
   effect(()=>{void ocrLanguages().then(items=>langs.set(items));});
@@ -85,8 +125,7 @@ export function GeneralPage() {
       </SettingsGroup>
       <GroupLabel text="截图识别" />
       <SettingsGroup>
-        <Choice label="本机 OCR 引擎" items={[["tiny","PP-OCRv6 Tiny · 轻量"],["small","PP-OCRv6 Small · 均衡"],["windows","Windows OCR"]]}
-          value={()=>settings().ocrBackend} choose={v=>patchSettings({ocrBackend:v as Settings["ocrBackend"]})}/>
+        <OcrPicker />
         <If when={settings().ocrBackend==="windows"}>
         <Choice label="Windows OCR 语言" items={[["auto","系统自动"],...langs().map(tag=>[tag,tag])]} value={()=>settings().ocrLanguage} choose={ocrLanguage=>patchSettings({ocrLanguage})}/>
         </If>

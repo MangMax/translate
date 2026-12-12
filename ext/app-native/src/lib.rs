@@ -10,6 +10,7 @@ use serde_json::json;
 
 mod plugins;
 mod local_ocr;
+mod ocr_models;
 mod ocr;
 use ocr::*;
 mod capture;
@@ -139,6 +140,20 @@ impl Sys {
     /// languages (`lang` "auto"), or one language tag. Returns `{"text","lines","linesText"}`.
     pub async fn ocr(png: String, lang: String) -> Result<String, String> {
         blocking(move || ocr_impl(&png, &lang)).await.map_err(|e| e.to_string())?
+    }
+
+    /// Only checks local files. Network access requires an explicit install call.
+    pub async fn small_ocr_ready() -> Result<bool, String> {
+        blocking(ocr_models::ready).await.map_err(|e| e.to_string())
+    }
+    pub async fn install_small_ocr() -> Result<(), String> {
+        blocking(ocr_models::install).await.map_err(|e| e.to_string())?
+    }
+    pub fn small_ocr_progress() -> u32 {
+        ocr_models::progress()
+    }
+    pub fn cancel_small_ocr() {
+        ocr_models::cancel()
     }
 
     /// The OCR language tags the system offers, JSON array of strings.

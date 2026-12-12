@@ -1,4 +1,4 @@
-PaddleOCR PP-OCRv6 detector and recognizer, Tiny and Small
+PaddleOCR PP-OCRv6 detector and recognizer, Tiny (bundled) and Small (optional download)
 Copyright PaddlePaddle Authors. Distributed under the Apache License, Version 2.0.
 https://github.com/PaddlePaddle/PaddleOCR
 https://www.modelscope.cn/models/mgchao/SnowShotOCR

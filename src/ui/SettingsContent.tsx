@@ -111,7 +111,7 @@ const SEARCH_INDEX: Array<{ page: PageId; title: string; caption: string; keywor
   { page: "general", title: "划词翻译", caption: "快捷键", keywords: "划词 选中 快捷键 hotkey selection" },
   { page: "general", title: "输入翻译", caption: "快捷键", keywords: "输入 快捷键 hotkey input" },
   { page: "general", title: "截图翻译", caption: "快捷键", keywords: "截图 ocr 快捷键 hotkey screenshot" },
-  { page: "general", title: "本机 OCR 引擎", caption: "截图识别", keywords: "模型 文字识别 图像 paddle small tiny windows ocr" },
+  { page: "general", title: "本机 OCR 引擎", caption: "截图识别", keywords: "模型 下载 文字识别 图像 paddle small tiny windows ocr" },
   { page: "general", title: "朗读声音", caption: "隐私与朗读", keywords: "模型 tts ai 发音 音标 语音 合成" },
   { page: "general", title: "保留换行", caption: "截图识别", keywords: "ocr 换行 linebreak" },
   { page: "general", title: "开机自动启动", caption: "行为", keywords: "启动 开机 launch startup" },
