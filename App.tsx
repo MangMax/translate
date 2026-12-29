@@ -313,7 +313,7 @@ function App() {
         }}
         closeOnEscape
         display={capture()?.displayId}
-        defaultMode="fullScreen"
+        defaultMode={mac ? undefined : "fullScreen"}
         defaultSize={capture() ? { width: capture()!.width, height: capture()!.height } : { width: 800, height: 600 }}
         defaultPosition={capture() ? { x: capture()!.originX, y: capture()!.originY } : "center"}
       >

@@ -125,8 +125,22 @@ function OcrPicker() {
       void model.select(value === "download", () => settings().localOnly, () => patchSettings({ ocrBackend: "small" }));
     }
   }
+  if (isMac()) {
+    return (
+      <SettingsCardRow
+        first
+        icon="scan-line"
+        title="本机 OCR 引擎"
+        description="使用 macOS 原生 Apple Vision 离线识别中英文及多语种文字"
+      >
+        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textSecondary }}>
+          Apple Vision（内置）
+        </Text>
+      </SettingsCardRow>
+    );
+  }
   return (
-    <View style={{ gap: isMac() ? 0 : 2 }}>
+    <View style={{ gap: 2 }}>
       <SettingsCardRow
         first
         icon="scan-line"
@@ -409,7 +423,7 @@ export function GeneralPage() {
       <GroupLabel text="截图识别" />
       <SettingsGroup>
         <OcrPicker />
-        <If when={settings().ocrBackend === "windows"}>
+        <If when={isMac() || settings().ocrBackend === "windows"}>
           <Choice
             icon="globe"
             label={isMac() ? "系统 OCR 语言" : "Windows OCR 语言"}

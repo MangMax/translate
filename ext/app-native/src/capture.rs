@@ -156,10 +156,14 @@ pub(super) fn crop_image_impl(
     let y = y.min(image.height().saturating_sub(1));
     let width = width.min(image.width() - x).max(1);
     let height = height.min(image.height() - y).max(1);
-    let mut cropped = image::imageops::crop_imm(&image, x, y, width, height).to_image();
+    let cropped = image::imageops::crop_imm(&image, x, y, width, height).to_image();
+    encode_ocr_png(cropped)
+}
+
+fn encode_ocr_png(mut cropped: image::RgbaImage) -> Result<String, String> {
+    let (mut width, mut height) = (cropped.width().max(1), cropped.height().max(1));
     // OCR reads small screen text poorly; upscale tight crops toward ~1400 px wide.
     let upscale = (1400.0 / width as f32).min(3.0);
-    let (mut width, mut height) = (width, height);
     if upscale > 1.05 {
         width = ((width as f32) * upscale) as u32;
         height = ((height as f32) * upscale) as u32;
@@ -175,4 +179,60 @@ pub(super) fn crop_image_impl(
         "height": height,
     })
     .to_string())
+}
+
+/// Runs macOS's native interactive screenshot selector (`/usr/sbin/screencapture -i -x`).
+/// Avoids Mission Control fullscreen Space switching, supports multi-monitor Retina +
+/// Spacebar window capture + notch/menu-bar coverage, and returns `{"cancelled":true}`
+/// when dismissed with Esc.
+pub(super) fn capture_interactive_impl() -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::Command;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let path = std::env::temp_dir().join(format!("translate-snip-{}-{stamp}.png", std::process::id()));
+        struct Guard(std::path::PathBuf);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let _guard = Guard(path.clone());
+
+        let output = Command::new("/usr/sbin/screencapture")
+            .args(["-i", "-x", path.to_str().unwrap_or("")])
+            .output()
+            .map_err(|e| format!("无法启动系统截图工具: {e}"))?;
+
+        if !path.is_file() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            if output.status.success() && stderr.is_empty() {
+                return Ok(json!({"cancelled": true}).to_string());
+            }
+            let hint = if stderr.is_empty() {
+                "请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许「翻译」".to_owned()
+            } else {
+                stderr
+            };
+            return Err(format!("截屏失败：{hint}"));
+        }
+
+        let bytes = std::fs::read(&path).map_err(|e| format!("读取截图失败: {e}"))?;
+        if bytes.len() < 16 {
+            return Ok(json!({"cancelled": true}).to_string());
+        }
+        let img = image::load_from_memory(&bytes)
+            .map_err(|e| format!("解析截图失败: {e}"))?
+            .to_rgba8();
+        return encode_ocr_png(img);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("unsupported".to_owned())
+    }
 }

@@ -7,9 +7,10 @@ import { replacementSource } from "./state";
 // imports, so nothing here cycles with the components.
 import { Sys } from "app-native";
 import { Window, displays } from "nsh/desktop";
-import { readSelection, captureScreen, cropShot, cursorPosition, excludeFromCapture, forceForeground, scheduleMemoryTrim } from "./native";
+import { readSelection, captureInteractive, captureScreen, cropShot, cursorPosition, excludeFromCapture, forceForeground, scheduleMemoryTrim } from "./native";
 import { settings } from "./settings";
 import { capture, NO_SELECTION, transNotice, transOpen, transPlacement, transSeed } from "./state";
+import { isMac } from "./ui/platform";
 
 /** Nominal window size for first-open placement math; once the shell exists
  * its real bounds drive the clamping and centering instead. */
@@ -22,9 +23,21 @@ async function cursorDisplay() {
   const cursor = await cursorPosition();
   const displayList = displays();
   if (!cursor) return { cursor: null, display: displayList.find((item) => item.primary) ?? displayList[0] ?? null };
-  // The cursor comes in physical pixels; the displays are in points.
-  // Compare in physical space so mixed scale factors cannot mislead.
-  const display = displayList.find(item => containsCursor(item, cursor)) ?? displayList.find((item) => item.primary) ?? displayList[0] ?? null;
+  // Windows GetCursorPos returns physical pixels (compared via scaleFactor);
+  // macOS CGEventGetLocation already returns logical screen points.
+  const mac = isMac();
+  const display =
+    displayList.find((item) =>
+      mac
+        ? cursor.x >= item.bounds.origin.x &&
+          cursor.x < item.bounds.origin.x + item.bounds.size.width &&
+          cursor.y >= item.bounds.origin.y &&
+          cursor.y < item.bounds.origin.y + item.bounds.size.height
+        : containsCursor(item, cursor),
+    ) ??
+    displayList.find((item) => item.primary) ??
+    displayList[0] ??
+    null;
   return { cursor, display };
 }
 
@@ -67,7 +80,7 @@ export async function summonTranslateWindow(seedText: string, placement: "cursor
   if (!transOpen()) transOpen.set(true);
   const { cursor, display } = await cursorDisplay();
   if (cursor && display) {
-    const scale = display.scaleFactor || 1;
+    const scale = isMac() ? 1 : (display.scaleFactor || 1);
     const area = display.visibleBounds;
     placementSeq += 1;
     transPlacement.set({
@@ -227,6 +240,42 @@ async function openCapture(copyOnly:boolean) {
   // — because a permanent one made the app invisible to every screenshot
   // tool on the machine, system snipping included (user-reported). It is
   // awaited so the capture can never race ahead of it.
+  // On macOS, invoke the system's genuine native interactive screenshot picker
+  // (`/usr/sbin/screencapture -i -x`): zero Mission Control Space switch, native
+  // crosshair + Spacebar window capture + multi-monitor Retina support + clean Esc cancel.
+  if (isMac()) {
+    const ticket = intent;
+    for (const id of ["translate", "settings"]) {
+      const win = Window.get(id);
+      if (win && win.state()?.visible && !win.state()?.minimized) {
+        win.hide();
+        hidden.push(id);
+      }
+    }
+    if (hidden.length > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 140));
+    }
+    const result = await captureInteractive();
+    restoreCaptureHiddenWindows();
+    if (ticket !== intent || result.cancelled) return;
+    if (!result.png) {
+      await summonTranslateWindow("", "cursor");
+      transNotice.set(result.error || "截屏失败：请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许「翻译」");
+      return;
+    }
+    try {
+      const text = await recognize(result.png, copyOnly);
+      if (ticket !== intent) return;
+      if (copyOnly) await copyRecognized(text);
+      else await summonTranslateWindow(text, "cursor");
+    } catch (error) {
+      if (ticket !== intent) return;
+      await summonTranslateWindow("", "cursor");
+      transNotice.set(String(error));
+    }
+    return;
+  }
+
   let shot;
   await excludeFromCapture(true);
   try {

@@ -105,6 +105,12 @@ impl Sys {
         blocking(move || screenshot_impl(index)).await.map_err(|e| e.to_string())?
     }
 
+    /// Runs macOS's native interactive screenshot selector (`/usr/sbin/screencapture -i -x`),
+    /// returning `{"png","width","height"}` or `{"cancelled":true}`.
+    pub async fn capture_interactive() -> Result<String, String> {
+        blocking(capture_interactive_impl).await.map_err(|e| e.to_string())?
+    }
+
     /// Crops a PNG (base64) to the rectangle in image pixels, returns base64 PNG.
     pub async fn crop(png: String, x: u32, y: u32, width: u32, height: u32) -> Result<String, String> {
         blocking(move || crop_impl(&png, x, y, width, height)).await.map_err(|e| e.to_string())?

@@ -70,6 +70,27 @@ export async function captureScreen(index = -1): Promise<MonitorShot | null> {
   return null;
 }
 
+export interface InteractiveCaptureResult {
+  png?: string;
+  width?: number;
+  height?: number;
+  cancelled?: boolean;
+  error?: string;
+}
+
+export async function captureInteractive(): Promise<InteractiveCaptureResult> {
+  try {
+    const parsed = JSON.parse(await Sys.captureInteractive());
+    if (parsed.cancelled) return { cancelled: true };
+    if (typeof parsed.png === "string") {
+      return { png: parsed.png, width: parsed.width, height: parsed.height };
+    }
+    return { error: "截屏未返回有效图像" };
+  } catch (error) {
+    return { error: String(error) };
+  }
+}
+
 /** Applies or clears the capture exclusion on this process's windows.
  * The affinity is deliberately scoped to the capture moment itself:
  * apply just before the screen is read, clear immediately after the
