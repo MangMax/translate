@@ -32,6 +32,8 @@ export interface ProviderInstance {
   systemPrompt?: string;
   promptTemplate?: string;
   temperature?: number;
+  /** Selected thinking/reasoning effort level; unset defaults to the model's lowest available level. */
+  reasoningEffort?: string;
   stream?: boolean;
   /** Icon override: a data URI or an image URL. Absent: auto-fetched. */
   icon?: string;
@@ -190,6 +192,8 @@ interface LegacyAi {
   systemPrompt?: string;
   promptTemplate?: string;
   temperature?: number;
+  /** Selected thinking/reasoning effort level; unset defaults to the model's lowest available level. */
+  reasoningEffort?: string;
   stream?: boolean;
   enabled?: boolean;
 }

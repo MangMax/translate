@@ -45,5 +45,5 @@ export function resolveTask(providers: ProviderInstance[], use: Purpose, ref: st
   if (!selected) throw new Error("模型不可用，请重新拉取模型列表并检查能力与本地模式");
   const { item, info } = selected;
   return { ...item, fields: { ...item.fields, model: info.id }, stream:false,
-    systemPrompt:"", promptTemplate:"", temperature:0 };
+    systemPrompt:"", promptTemplate:"", temperature:0, reasoningEffort: undefined };
 }

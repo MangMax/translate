@@ -3,7 +3,7 @@ import { catalogFor } from "../../providers/models";
 import { instanceProvider } from "../../providers";
 import { requestOnce } from "../../core/scheduler";
 import { Easing, Text, View, createAnimatedValue, signal } from "nsh";
-import { fetchModelList, inferCapabilities } from "../../providers/ai";
+import { availableReasoningEfforts, fetchModelList, inferCapabilities, reasoningEffortLabel, resolveReasoningEffort } from "../../providers/ai";
 import { pluginSchemaOf, schemaOf } from "../../providers/catalog";
 import { uninstallPlugin } from "../../plugins/runtime";
 import { patchProvider, patchProviderField, setProviderEnabled, settings, type ProviderInstance } from "../../settings";
@@ -102,7 +102,16 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
       const list = await fetchModelList(before);
       if (item().fields.endpoint !== before.fields.endpoint || item().fields.apiKey !== before.fields.apiKey ||
           item().format !== before.format) { fetchState.set("idle"); return; }
-      if (list.length) patchProviderField(item().id, "modelCatalog", JSON.stringify(list));
+      if (list.length) {
+        patchProviderField(item().id, "modelCatalog", JSON.stringify(list));
+        const selected = list.find((entry) => entry.id === (item().fields.model ?? "").trim());
+        if (selected) {
+          const efforts = availableReasoningEfforts(item(), selected);
+          const saved = (item().reasoningEffort ?? "").trim();
+          if (efforts.length === 0 && saved) patchProvider(item().id, { reasoningEffort: undefined });
+          else if (efforts.length > 0 && (!saved || !efforts.includes(saved))) patchProvider(item().id, { reasoningEffort: efforts[0] });
+        }
+      }
       fetchState.set("done");
       if (list.length === 0) {
         fetchState.set("error");
@@ -114,11 +123,31 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
     }
   };
 
+  const currentModelInfo = () => {
+    const model = (item().fields.model ?? "").trim();
+    if (!model) return undefined;
+    return catalogFor(item()).find((entry) => entry.id === model) ?? inferCapabilities(model);
+  };
+  const reasoningEfforts = () => availableReasoningEfforts(item(), currentModelInfo());
+  const activeReasoningEffort = () => resolveReasoningEffort(item(), currentModelInfo()) ?? "";
+  const selectModel = (modelId: string) => {
+    const prev = (item().fields.model ?? "").trim();
+    patchProviderField(item().id, "model", modelId);
+    const trimmed = modelId.trim();
+    const info = catalogFor(item()).find((entry) => entry.id === trimmed) ?? (trimmed ? inferCapabilities(trimmed) : undefined);
+    const efforts = availableReasoningEfforts(item(), info);
+    const saved = (item().reasoningEffort ?? "").trim();
+    if (efforts.length === 0) {
+      if (saved) patchProvider(item().id, { reasoningEffort: undefined });
+    } else if (trimmed !== prev || !saved || !efforts.includes(saved)) {
+      patchProvider(item().id, { reasoningEffort: efforts[0] });
+    }
+  };
+
   const capabilityText = () => {
     if (schema?.type !== "ai") return "";
-    const model = (item().fields.model ?? "").trim();
-    if (!model) return "";
-    const known = models().find((entry) => entry.id === model) ?? inferCapabilities(model);
+    const known = currentModelInfo();
+    if (!known) return "";
     const parts: string[] = [];
     if (known.contextTokens) parts.push(`上下文 ${Math.round(known.contextTokens / 1024)}K tokens`);
 
@@ -292,7 +321,7 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
             .filter((field) => field.key !== "model")
             .map((field) => fieldRow(field.label, () => item().fields[field.key] ?? "", (value) => patchProviderField(item().id, field.key, value), field.placeholder, field.masked))}
           {schema?.type === "ai"
-            ? fieldRow("模型", () => item().fields.model ?? "", (value) => patchProviderField(item().id, "model", value), schema?.fields.find((field) => field.key === "model")?.placeholder)
+            ? fieldRow("模型", () => item().fields.model ?? "", (value) => selectModel(value), schema?.fields.find((field) => field.key === "model")?.placeholder)
             : null}
           {schema?.type === "ai" ? (
             <View
@@ -327,7 +356,7 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
                 }}
                 items={models().map((entry) => ({ value: entry.id, title: entry.id, capability: entry }))}
                 value={() => item().fields.model ?? ""}
-                onChange={(value) => patchProviderField(item().id, "model", value)}
+                onChange={(value) => selectModel(value)}
               />
             </View>
           </If>
@@ -338,9 +367,29 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
             >
               <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary }}>模型能力</Text>
               <View class="flex-row items-center" style={{ gap: 12 }}>
-                <ModelBadges info={catalogFor(item()).find((m) => m.id === item().fields.model) ?? inferCapabilities(item().fields.model ?? "")} />
+                <ModelBadges info={currentModelInfo() ?? inferCapabilities(item().fields.model ?? "")} />
                 <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>{capabilityText()}</Text>
               </View>
+            </View>
+          </If>
+          <If when={schema?.type === "ai" && reasoningEfforts().length > 0}>
+            <View
+              class="flex-row items-center justify-between"
+              style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
+            >
+              <View class="flex-1" style={{ marginRight: 12 }}>
+                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary }}>思考程度</Text>
+                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                  按当前模型可用档位读取，默认最低档以加快翻译速度
+                </Text>
+              </View>
+              <WinUISelect
+                minWidth={320}
+                accessibilityLabel="思考程度"
+                items={reasoningEfforts().map((level) => ({ value: level, title: reasoningEffortLabel(level) }))}
+                value={activeReasoningEffort}
+                onChange={(value) => patchProvider(item().id, { reasoningEffort: value })}
+              />
             </View>
           </If>
           {schema?.type === "ai"

@@ -80,7 +80,8 @@ function openaiUrl(endpoint: string): string {
 async function translateOpenAi(instance: ProviderInstance, request: TranslateRequest): Promise<TranslateResult> {
   const { system, user } = buildPrompt(instance, request);
   const useStream = instance.stream !== false && typeof request.onDelta === "function";
-  const payload = {
+  const effort = resolveReasoningEffort(instance);
+  const payload: Record<string, unknown> = {
     model: (instance.fields.model ?? "").trim(),
     messages: [
       { role: "system", content: system },
@@ -89,6 +90,7 @@ async function translateOpenAi(instance: ProviderInstance, request: TranslateReq
     temperature: typeof instance.temperature === "number" ? instance.temperature : 0.3,
     stream: useStream,
   };
+  if (effort) payload.reasoning_effort = effort;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const key = (instance.fields.apiKey ?? "").trim();
   if (key) headers.Authorization = `Bearer ${key}`;
@@ -142,6 +144,7 @@ async function translateAnthropic(instance: ProviderInstance, request: Translate
   };
   const key = (instance.fields.apiKey ?? "").trim();
   if (key) headers["x-api-key"] = key;
+  const effort = resolveReasoningEffort(instance);
   const payload: Record<string, unknown> = {
     model: (instance.fields.model ?? "").trim(),
     max_tokens: 4096,
@@ -150,6 +153,10 @@ async function translateAnthropic(instance: ProviderInstance, request: Translate
     stream: useStream,
   };
   if (typeof instance.temperature === "number") payload.temperature = instance.temperature;
+  if (effort) {
+    if (effort === "none" || effort === "off") payload.thinking = { type: "disabled" };
+    else payload.output_config = { effort };
+  }
   const response = await channelFetch(anthropicUrl(instance.fields.endpoint ?? ""), {
     method: "POST",
     headers,
@@ -198,10 +205,25 @@ async function translateGoogle(instance: ProviderInstance, request: TranslateReq
   const method = useStream ? "streamGenerateContent?alt=sse" : "generateContent";
   const sep = useStream ? "&" : "?";
   const url = `${googleBase(instance.fields.endpoint ?? "")}/models/${encodeURIComponent(model)}:${method}${sep}key=${encodeURIComponent(key)}`;
+  const effort = resolveReasoningEffort(instance);
+  const generationConfig: Record<string, unknown> = {
+    temperature: typeof instance.temperature === "number" ? instance.temperature : 0.3,
+  };
+  if (effort) {
+    const lower = model.toLowerCase();
+    if (effort === "none" || effort === "off") {
+      generationConfig.thinkingConfig = { thinkingBudget: 0 };
+    } else if (lower.includes("gemini-2.5")) {
+      const budgets: Record<string, number> = { minimal: 512, low: 1024, medium: 8192, high: 24576, xhigh: 24576, max: 24576 };
+      generationConfig.thinkingConfig = { thinkingBudget: budgets[effort] ?? 1024 };
+    } else {
+      generationConfig.thinkingConfig = { thinkingLevel: effort.toUpperCase() };
+    }
+  }
   const payload = {
     contents: [{ role: "user", parts: request.image ? [{ text: user },{inline_data:{mime_type:request.image.slice(5,request.image.indexOf(";")),data:request.image.split(",")[1]}}] : [{text:user}] }],
     systemInstruction: { parts: [{ text: system }] },
-    generationConfig: { temperature: typeof instance.temperature === "number" ? instance.temperature : 0.3 },
+    generationConfig,
   };
   const response = await channelFetch(url, {
     method: "POST",
@@ -215,7 +237,7 @@ async function translateGoogle(instance: ProviderInstance, request: TranslateReq
   }
   const pickParts = (data: any): string => {
     const parts = data?.candidates?.[0]?.content?.parts;
-    return Array.isArray(parts) ? parts.map((part: any) => String(part?.text ?? "")).join("") : "";
+    return Array.isArray(parts) ? parts.filter((part: any) => !part?.thought).map((part: any) => String(part?.text ?? "")).join("") : "";
   };
   if (useStream) {
     let output = "";
@@ -249,7 +271,83 @@ export interface ModelInfo {
   evidence: "reported" | "inferred" | "unknown";
   unreportedOutput?: boolean;
   reasoning?: boolean | "optional";
+  /** Available thinking/reasoning effort levels sorted from lowest to highest. */
+  reasoningEfforts?: string[];
   streaming: boolean;
+}
+
+const EFFORT_RANK = ["none", "off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+const EFFORT_ALIASES: Record<string, string> = { light: "low", extra_high: "xhigh" };
+
+export function sortReasoningEfforts(values: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const raw of values) {
+    const value = String(raw ?? "").trim();
+    if (!value) continue;
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(value);
+  }
+  const rank = (value: string): number => {
+    const lower = value.toLowerCase();
+    const canonical = EFFORT_ALIASES[lower] ?? lower;
+    const idx = EFFORT_RANK.indexOf(canonical);
+    return idx >= 0 ? idx : EFFORT_RANK.length;
+  };
+  return unique.sort((a, b) => rank(a) - rank(b));
+}
+
+export function reasoningEffortLabel(effort: string): string {
+  const lower = effort.toLowerCase();
+  const labels: Record<string, string> = {
+    none: "关闭 (none)",
+    off: "关闭 (off)",
+    minimal: "极低 (minimal)",
+    light: "低 (light)",
+    low: "低 (low)",
+    medium: "中 (medium)",
+    high: "高 (high)",
+    extra_high: "极高 (extra_high)",
+    xhigh: "极高 (xhigh)",
+    max: "最高 (max)",
+    ultra: "极致 (ultra)",
+  };
+  return labels[lower] ?? effort;
+}
+
+function catalogModelFor(instance: ProviderInstance): ModelInfo | undefined {
+  const modelId = (instance.fields.model ?? "").trim();
+  if (!modelId) return undefined;
+  try {
+    const data = JSON.parse(instance.fields.modelCatalog || "[]");
+    if (Array.isArray(data)) {
+      const found = data.find((m: any) => m?.id === modelId);
+      if (found && Array.isArray(found.inputModalities) && Array.isArray(found.outputModalities)) {
+        return found as ModelInfo;
+      }
+    }
+  } catch { /* ignore stale catalog */ }
+  return inferCapabilities(modelId);
+}
+
+/** Returns the available thinking effort levels for the channel's selected model, lowest first. */
+export function availableReasoningEfforts(instance: ProviderInstance, info?: ModelInfo): string[] {
+  const resolved = info ?? catalogModelFor(instance);
+  const raw = resolved?.reasoningEfforts;
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  return sortReasoningEfforts(raw);
+}
+
+/** Resolves the active thinking effort for a channel: preserves a valid saved level,
+ * otherwise defaults to the model's lowest available thinking effort. */
+export function resolveReasoningEffort(instance: ProviderInstance, info?: ModelInfo): string | undefined {
+  const levels = availableReasoningEfforts(instance, info);
+  if (levels.length === 0) return undefined;
+  const saved = (instance.reasoningEffort ?? "").trim();
+  if (saved && levels.includes(saved)) return saved;
+  return levels[0];
 }
 
 /** Well-known model capabilities, matched by id substring: the OpenAI
@@ -257,12 +355,14 @@ export interface ModelInfo {
  * here or not at all. Anthropic publishes stable context windows; Gemini
  * reports its own per-model limits in the API response itself. */
 const KNOWN_MODELS: Array<{ match: string; info: Partial<ModelInfo> }> = [
-  { match: "gpt-5", info: { contextTokens: 400000, inputModalities: ["text", "image"], reasoning: "optional" } },
+  { match: "gpt-5.2", info: { contextTokens: 400000, inputModalities: ["text", "image"], reasoning: "optional", reasoningEfforts: ["none", "low", "medium", "high", "xhigh"] } },
+  { match: "gpt-5.1", info: { contextTokens: 400000, inputModalities: ["text", "image"], reasoning: "optional", reasoningEfforts: ["none", "low", "medium", "high"] } },
+  { match: "gpt-5", info: { contextTokens: 400000, inputModalities: ["text", "image"], reasoning: "optional", reasoningEfforts: ["minimal", "low", "medium", "high"] } },
   { match: "gpt-4o", info: { contextTokens: 128000, inputModalities: ["text", "image"] } },
   { match: "gpt-4.1", info: { contextTokens: 1047576, inputModalities: ["text", "image"] } },
-  { match: "o1", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: true } },
-  { match: "o3", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: true } },
-  { match: "o4-mini", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: true } },
+  { match: "o1", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: true, reasoningEfforts: ["low", "medium", "high"] } },
+  { match: "o3", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: true, reasoningEfforts: ["low", "medium", "high"] } },
+  { match: "o4-mini", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: true, reasoningEfforts: ["low", "medium", "high"] } },
   { match: "deepseek-reasoner", info: { contextTokens: 65536, inputModalities: ["text"], reasoning: true } },
   { match: "deepseek-chat", info: { contextTokens: 65536, inputModalities: ["text"] } },
   { match: "glm-4v", info: { contextTokens: 8192, inputModalities: ["text", "image"] } },
@@ -272,7 +372,13 @@ const KNOWN_MODELS: Array<{ match: string; info: Partial<ModelInfo> }> = [
   { match: "moonshot-v1-8k", info: { contextTokens: 8192, inputModalities: ["text"] } },
   { match: "qwen-vl", info: { contextTokens: 32768, inputModalities: ["text", "image"] } },
   { match: "qwen", info: { contextTokens: 32768, inputModalities: ["text"] } },
+  { match: "claude-opus-4", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: "optional", reasoningEfforts: ["none", "low", "medium", "high"] } },
+  { match: "claude-sonnet-4", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: "optional", reasoningEfforts: ["none", "low", "medium", "high"] } },
+  { match: "claude-3-7", info: { contextTokens: 200000, inputModalities: ["text", "image"], reasoning: "optional", reasoningEfforts: ["none", "low", "medium", "high"] } },
   { match: "claude", info: { contextTokens: 200000, inputModalities: ["text", "image"] } },
+  { match: "gemini-3", info: { contextTokens: 1048576, inputModalities: ["text", "image", "audio", "video"], reasoning: "optional", reasoningEfforts: ["low", "medium", "high"] } },
+  { match: "gemini-2.5-flash", info: { contextTokens: 1048576, inputModalities: ["text", "image", "audio", "video"], reasoning: "optional", reasoningEfforts: ["none", "low", "medium", "high"] } },
+  { match: "gemini-2.5-pro", info: { contextTokens: 1048576, inputModalities: ["text", "image", "audio", "video"], reasoning: true, reasoningEfforts: ["low", "medium", "high"] } },
   { match: "gemini-2", info: { contextTokens: 1048576, inputModalities: ["text", "image", "audio", "video"] } },
   { match: "gemini-1.5", info: { contextTokens: 2000000, inputModalities: ["text", "image", "audio", "video"] } },
 ];
@@ -288,7 +394,16 @@ export function inferCapabilities(id: string, base?: Partial<ModelInfo>): ModelI
     other ? [] : known?.info.inputModalities;
   const outputs = tts ? ["audio"] : audio ? ["text","audio"] : other ? [] : ["text"];
   const reasoningKeywords = ["o1", "o3", "o4", "reasoner", "thinking", "r1"];
-  const reasoning = known?.info.reasoning ?? (reasoningKeywords.some((word) => lower.includes(word)) ? true : undefined);
+  const hasExplicitEfforts = base?.reasoningEfforts !== undefined;
+  const rawEfforts = hasExplicitEfforts
+    ? base.reasoningEfforts
+    : known?.info.reasoningEfforts ?? (base?.reasoning === "optional" ? ["low", "medium", "high"] : undefined);
+  const reasoningEfforts = rawEfforts && rawEfforts.length > 0 ? sortReasoningEfforts(rawEfforts) : undefined;
+  const reasoning = base?.reasoning !== undefined
+    ? base.reasoning
+    : reasoningEfforts?.length
+      ? (reasoningEfforts.includes("none") || reasoningEfforts.includes("off") ? "optional" : true)
+      : known?.info.reasoning ?? (reasoningKeywords.some((word) => lower.includes(word)) ? true : undefined);
   return {
     id,
     name: base?.name ?? id,
@@ -299,6 +414,7 @@ export function inferCapabilities(id: string, base?: Partial<ModelInfo>): ModelI
     evidence: base?.inputModalities || base?.outputModalities ? "reported" : inputs ? "inferred" : "unknown",
     unreportedOutput: !!base?.inputModalities && !base?.outputModalities,
     reasoning,
+    reasoningEfforts,
     streaming: true,
   };
 }
@@ -306,6 +422,95 @@ export function inferCapabilities(id: string, base?: Partial<ModelInfo>): ModelI
 function modalities(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw) || !raw.length) return undefined;
   return [...new Set(raw.map(value => String(value).toLowerCase().replace(/^speech$/, "audio").replace(/^vision$/, "image")))];
+}
+
+function extractEffortList(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry === "string" && entry.trim()) out.push(entry.trim());
+    else if (entry && typeof entry === "object") {
+      const value = (entry as any).effort ?? (entry as any).level ?? (entry as any).value ?? (entry as any).id;
+      if (typeof value === "string" && value.trim()) out.push(value.trim());
+    }
+  }
+  return sortReasoningEfforts(out);
+}
+
+function extractReasoningOptions(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: string[] = [];
+  let hasToggle = false;
+  for (const opt of raw) {
+    if (!opt || typeof opt !== "object") continue;
+    const type = String((opt as any).type ?? "").toLowerCase();
+    if (type === "effort" && Array.isArray((opt as any).values)) {
+      for (const v of (opt as any).values) {
+        if (typeof v === "string" && v.trim()) out.push(v.trim());
+      }
+    } else if (type === "toggle") {
+      hasToggle = true;
+    }
+  }
+  if (hasToggle) {
+    if (out.length > 0) {
+      if (!out.some((v) => v.toLowerCase() === "none" || v.toLowerCase() === "off")) out.unshift("none");
+    } else {
+      out.push("none", "high");
+    }
+  }
+  return out.length > 0 ? sortReasoningEfforts(out) : [];
+}
+
+function readReasoningEfforts(item: any): { efforts?: string[]; reasoning?: boolean | "optional" } {
+  const caps = item?.capabilities ?? {};
+  const candidates = [
+    item?.reasoning_levels,
+    item?.supported_reasoning_levels,
+    item?.reasoning_efforts,
+    item?.supported_efforts,
+    item?.efforts,
+    caps?.reasoning_levels,
+    caps?.supported_reasoning_levels,
+    caps?.reasoning_efforts,
+    caps?.supported_efforts,
+  ];
+  for (const candidate of candidates) {
+    const parsed = extractEffortList(candidate);
+    if (parsed !== undefined) {
+      return {
+        efforts: parsed,
+        reasoning: parsed.length > 0
+          ? (parsed.some((v) => v.toLowerCase() === "none" || v.toLowerCase() === "off") ? "optional" : true)
+          : item?.reasoning === true ? true : item?.reasoning === false ? false : undefined,
+      };
+    }
+  }
+  if (Array.isArray(item?.reasoning_options)) {
+    const parsed = extractReasoningOptions(item.reasoning_options);
+    if (parsed !== undefined) {
+      return {
+        efforts: parsed,
+        reasoning: parsed.length > 0
+          ? (parsed.some((v) => v.toLowerCase() === "none" || v.toLowerCase() === "off") ? "optional" : true)
+          : item?.reasoning === true ? true : undefined,
+      };
+    }
+  }
+  const params = Array.isArray(item?.supported_parameters) ? item.supported_parameters.map((p: unknown) => String(p).toLowerCase()) : [];
+  if (params.includes("reasoning_effort")) {
+    return { reasoning: "optional", efforts: undefined };
+  }
+  if (params.includes("reasoning")) {
+    return { reasoning: "optional" };
+  }
+  if (item?.thinking === true || item?.reasoning === true || caps?.reasoning === true) {
+    return { reasoning: true };
+  }
+  if (item?.reasoning === false) {
+    return { efforts: [], reasoning: false };
+  }
+  return {};
 }
 
 export function readModel(item: any, id: string): ModelInfo {
@@ -316,12 +521,15 @@ export function readModel(item: any, id: string): ModelInfo {
     caps.input_modalities ?? item.supportedInputModalities ?? mode[0]?.split("+"));
   const output = modalities(item.modalities?.output ?? meta.output_modalities ?? item.outputModalities ?? item.output_modalities ??
     caps.output_modalities ?? item.supportedOutputModalities ?? mode[1]?.split("+"));
+  const think = readReasoningEfforts(item);
   return inferCapabilities(id, {
     name: String(item.displayName ?? item.display_name ?? item.name ?? id),
     inputModalities: input ?? (caps.vision === true || caps.image_input === true ? ["text","image"] : undefined),
     outputModalities: output ?? (caps.audio_output === true ? ["audio"] : undefined),
-    contextTokens: item.inputTokenLimit ?? item.context_length,
+    contextTokens: item.inputTokenLimit ?? item.context_length ?? item.context_window ?? item.max_input_tokens,
     outputTokens: item.outputTokenLimit ?? item.max_output_tokens,
+    reasoning: think.reasoning,
+    reasoningEfforts: think.efforts,
   });
 }
 

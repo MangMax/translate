@@ -2,7 +2,7 @@ import { describe } from "../src/providers/modalities";
 import { decodeSettings } from "../src/settings";
 import { test,expect } from "nsh/test";
 import { align, offsetAt, splitSentences } from "../src/core/alignment";
-import { inferCapabilities, readModel, fetchModelList } from "../src/providers/ai";
+import { availableReasoningEfforts, createAiProvider, fetchModelList, inferCapabilities, readModel, resolveReasoningEffort } from "../src/providers/ai";
 import { taskModels, resolveTask, supports, textModel } from "../src/providers/models";
 import { synthesize } from "../src/providers/voice";
 import { DEFAULT_SETTINGS } from "../src/settings";
@@ -96,4 +96,68 @@ test("upgrading preserves explicitly selected Windows OCR language",async()=>{
   expect(old.ocrLanguage).toBe("ja-JP");
   const tiny=await decodeSettings(JSON.stringify({ocrLanguage:"auto",ocrBackend:"tiny"}));
   expect(tiny.ocrBackend).toBe("tiny");
+});
+
+test("model reasoning efforts are parsed in strength order and default to the lowest level", async () => {
+  const fromMagpie = readModel({ reasoning: true, reasoning_levels: ["high", "xhigh", "low", "medium"] }, "custom/thinker");
+  expect(fromMagpie.reasoningEfforts).toEqual(["low", "medium", "high", "xhigh"]);
+
+  const fromObjects = readModel({ supported_reasoning_levels: [{ effort: "max" }, { effort: "none" }, { effort: "low" }] }, "custom/obj");
+  expect(fromObjects.reasoningEfforts).toEqual(["none", "low", "max"]);
+
+  const fromOptions = readModel({ reasoning: true, reasoning_options: [{ type: "toggle" }, { type: "effort", values: ["high", "low"] }] }, "custom/opt");
+  expect(fromOptions.reasoningEfforts).toEqual(["none", "low", "high"]);
+
+  const explicitNone = readModel({ reasoning: false, reasoning_levels: [] }, "gpt-5.2");
+  expect(explicitNone.reasoningEfforts).toBe(undefined);
+
+  const channel = {
+    ...ai,
+    fields: {
+      ...ai.fields,
+      model: "custom/thinker",
+      modelCatalog: JSON.stringify([fromMagpie, fromObjects, explicitNone]),
+    },
+  };
+  expect(availableReasoningEfforts(channel)).toEqual(["low", "medium", "high", "xhigh"]);
+  expect(resolveReasoningEffort(channel)).toBe("low");
+  expect(resolveReasoningEffort({ ...channel, reasoningEffort: "high" })).toBe("high");
+  expect(resolveReasoningEffort({ ...channel, reasoningEffort: "none" })).toBe("low");
+
+  const saved = globalThis.fetch;
+  try {
+    const sent: any[] = [];
+    globalThis.fetch = async (_url, init) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return {
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: "你好" } }],
+          content: [{ type: "text", text: "你好" }],
+          candidates: [{ content: { parts: [{ thought: true, text: "thinking..." }, { text: "你好" }] } }],
+        }),
+      } as unknown as Response;
+    };
+
+    // OpenAI defaults to lowest available effort ("low")
+    await createAiProvider({ ...channel, format: "openai", stream: false }).translate({ text: "Hi", from: "en", to: "zh-Hans" });
+    expect(sent[0].reasoning_effort).toBe("low");
+
+    // Anthropic with "none" (lowest of fromObjects) disables thinking
+    const objChannel = { ...channel, format: "anthropic" as const, stream: false, fields: { ...channel.fields, model: "custom/obj" } };
+    await createAiProvider(objChannel).translate({ text: "Hi", from: "en", to: "zh-Hans" });
+    expect(sent[1].thinking).toEqual({ type: "disabled" });
+
+    // Anthropic with explicit "low" sends output_config.effort
+    await createAiProvider({ ...objChannel, reasoningEffort: "low" }).translate({ text: "Hi", from: "en", to: "zh-Hans" });
+    expect(sent[2].output_config).toEqual({ effort: "low" });
+
+    // Gemini sends thinkingLevel and ignores thought parts in response
+    const gemChannel = { ...channel, format: "google" as const, stream: false };
+    const gemRes = await createAiProvider(gemChannel).translate({ text: "Hi", from: "en", to: "zh-Hans" });
+    expect(sent[3].generationConfig.thinkingConfig).toEqual({ thinkingLevel: "LOW" });
+    expect(gemRes.text).toBe("你好");
+  } finally {
+    globalThis.fetch = saved;
+  }
 });
