@@ -202,7 +202,17 @@ export function restoreCaptureHiddenWindows(): void {
 /** Screenshot translation: capture the monitor under the cursor and open the picker overlay. */
 let capturing = false;
 export async function screenshotTranslate(copyOnly=false): Promise<void> {
-  if (capture() || capturing) return;
+  if (capture()) return;
+  if (capturing) {
+    if (isMac()) {
+      // Cancel any stale interactive screencapture instead of silently dead-locking the OCR button.
+      try { Sys.cancelInteractiveCapture(); } catch {}
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      if (capturing) return;
+    } else {
+      return;
+    }
+  }
   intent++;
   invalidateImage();
   if (!copyOnly) resetSession();

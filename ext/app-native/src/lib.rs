@@ -111,6 +111,11 @@ impl Sys {
         blocking(capture_interactive_impl).await.map_err(|e| e.to_string())?
     }
 
+    /// Cancels any active macOS interactive `screencapture` session.
+    pub fn cancel_interactive_capture() {
+        cancel_interactive_capture_impl();
+    }
+
     /// Crops a PNG (base64) to the rectangle in image pixels, returns base64 PNG.
     pub async fn crop(png: String, x: u32, y: u32, width: u32, height: u32) -> Result<String, String> {
         blocking(move || crop_impl(&png, x, y, width, height)).await.map_err(|e| e.to_string())?

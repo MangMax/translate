@@ -181,15 +181,52 @@ fn encode_ocr_png(mut cropped: image::RgbaImage) -> Result<String, String> {
     .to_string())
 }
 
+#[cfg(target_os = "macos")]
+static ACTIVE_CAPTURE_PID: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+
+/// Terminates any in-flight macOS interactive `screencapture` process so a stale
+/// or unfocused session can never wedge the OCR button.
+pub(super) fn cancel_interactive_capture_impl() {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(mut slot) = ACTIVE_CAPTURE_PID.lock() {
+            if let Some(pid) = slot.take() {
+                let _ = std::process::Command::new("/bin/kill")
+                    .args(["-TERM", &pid.to_string()])
+                    .status();
+            }
+        }
+    }
+}
+
 /// Runs macOS's native interactive screenshot selector (`/usr/sbin/screencapture -i -x`).
-/// Avoids Mission Control fullscreen Space switching, supports multi-monitor Retina +
-/// Spacebar window capture + notch/menu-bar coverage, and returns `{"cancelled":true}`
-/// when dismissed with Esc.
+/// Checks live TCC Screen Recording authorization first (`CGPreflightScreenCaptureAccess`)
+/// so a process started before the user granted permission reports cleanly instead of
+/// hanging invisibly, and cancels any stale prior `screencapture` child first.
 pub(super) fn capture_interactive_impl() -> Result<String, String> {
     #[cfg(target_os = "macos")]
     {
-        use std::process::Command;
+        use std::process::{Command, Stdio};
         use std::time::{SystemTime, UNIX_EPOCH};
+
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGPreflightScreenCaptureAccess() -> bool;
+            fn CGRequestScreenCaptureAccess() -> bool;
+        }
+
+        let granted = unsafe { CGPreflightScreenCaptureAccess() };
+        if !granted {
+            unsafe {
+                let _ = CGRequestScreenCaptureAccess();
+            }
+            return Err(
+                "需要「录屏与系统录音」权限：请在系统设置中勾选「翻译」；若刚刚授权，请退出并重新打开「翻译」后再试"
+                    .to_owned(),
+            );
+        }
+
+        cancel_interactive_capture_impl();
 
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -204,22 +241,36 @@ pub(super) fn capture_interactive_impl() -> Result<String, String> {
         }
         let _guard = Guard(path.clone());
 
-        let output = Command::new("/usr/sbin/screencapture")
+        let child = Command::new("/usr/sbin/screencapture")
             .args(["-i", "-x", path.to_str().unwrap_or("")])
-            .output()
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|e| format!("无法启动系统截图工具: {e}"))?;
+        let pid = child.id();
+        if let Ok(mut slot) = ACTIVE_CAPTURE_PID.lock() {
+            *slot = Some(pid);
+        }
+
+        let output = child.wait_with_output().map_err(|e| format!("截图等待失败: {e}"));
+        if let Ok(mut slot) = ACTIVE_CAPTURE_PID.lock() {
+            if *slot == Some(pid) {
+                *slot = None;
+            }
+        }
+        let output = output?;
 
         if !path.is_file() {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             if output.status.success() && stderr.is_empty() {
                 return Ok(json!({"cancelled": true}).to_string());
             }
-            let hint = if stderr.is_empty() {
-                "请在「系统设置 → 隐私与安全性 → 录屏与系统录音」中允许「翻译」".to_owned()
-            } else {
-                stderr
-            };
-            return Err(format!("截屏失败：{hint}"));
+            if stderr.is_empty() {
+                // Terminated cleanly via cancel_interactive_capture_impl or Esc.
+                return Ok(json!({"cancelled": true}).to_string());
+            }
+            return Err(format!("截屏失败：{stderr}"));
         }
 
         let bytes = std::fs::read(&path).map_err(|e| format!("读取截图失败: {e}"))?;
