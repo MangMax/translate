@@ -11,8 +11,7 @@ import { History } from "./translate/History";
 // the app's own (hidden-titlebar style): icon and name on the left, the
 // settings gear and pin before the system's caption buttons, which the
 // host overlays at the right end. The strip is the drag region.
-import { Text, View, keymap, untracked } from "nsh";
-import { createMotion, effect } from "nsh";
+import { Easing, Text, View, createAnimatedValue, createMotion, effect, keymap, untracked } from "nsh";
 import { Window, currentWindow } from "nsh/desktop";
 import { cancelMemoryTrim, scheduleMemoryTrim } from "../native";
 import { patchSettings, settings } from "../settings";
@@ -20,7 +19,46 @@ import { screenshotTranslate } from "../flows";
 import { dropdownRequest, NO_SELECTION, transNotice, transPinned, transPlacement, transSeed, settingsOpen } from "../state";
 import { closeDropdown, useDropdownKeys } from "./DropdownWindow";
 import { TranslatePanel } from "./TranslatePanel";
-import { FLUENT_FONT, FluentButton, IconButton, IconImage, colors, radii } from "./common";
+import { COLOR_TRANSITION, FLUENT_FONT, FluentButton, IconButton, IconImage, accentColors, colors, fluentTooltip, radii } from "./common";
+
+/** Animated pin toggle button: smoothly rotates the 45°-tilted Fluent pin
+ * counter-clockwise (-45°) into an upright vertical pinned posture and back. */
+function PinButton(props: { pinned: () => boolean; onPress: () => void }) {
+  const rotation = createAnimatedValue(props.pinned() ? -45 : 0);
+  let initialized = false;
+  effect(() => {
+    const target = props.pinned() ? -45 : 0;
+    if (!initialized) {
+      initialized = true;
+      rotation.set(target);
+      return;
+    }
+    rotation.timing(target, { duration: 220, easing: Easing.bezier(0.22, 1, 0.36, 1) });
+  });
+  return (
+    <View
+      role="button"
+      accessibilityLabel="固定窗口"
+      accessibilityState={{ pressed: props.pinned() }}
+      tooltip={fluentTooltip(props.pinned() ? "取消窗口置顶" : "置顶固定窗口")}
+      onPress={props.onPress}
+      class="items-center justify-center"
+      style={[{
+        width: 28,
+        height: 28,
+        borderRadius: radii.control,
+        backgroundColor: props.pinned() ? colors.subtleHover : "transparent",
+      }, COLOR_TRANSITION]}
+      hoverStyle={{ backgroundColor: colors.subtleHover }}
+      activeStyle={{ backgroundColor: colors.subtlePressed }}
+      focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}
+    >
+      <View style={{ width: 15, height: 15, transform: [{ rotate: rotation }] }}>
+        <IconImage name="pin" size={15} color={props.pinned() ? accentColors().text : colors.textPrimary} />
+      </View>
+    </View>
+  );
+}
 
 /** Whether the shell has ever been born: the first birth is the app's
  * startup, which primes it hidden so hotkeys always re-show a live shell. */
@@ -348,13 +386,8 @@ export function TranslateWindowContent() {
             active={historyOpen()}
             onPress={() => historyOpen.set(!historyOpen())}
           />
-          <IconButton
-            name={transPinned() ? "pin-tilted" : "pin"}
-            accessibilityLabel="固定窗口"
-            tooltip={transPinned() ? "取消窗口置顶" : "置顶固定窗口"}
-            active={transPinned()}
-            size={15}
-            compact
+          <PinButton
+            pinned={() => transPinned()}
             onPress={() => transPinned.update((pinned) => !pinned)}
           />
           <IconButton
