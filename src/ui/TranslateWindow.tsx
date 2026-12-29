@@ -47,7 +47,7 @@ function PinButton(props: { pinned: () => boolean; onPress: () => void }) {
       style={[{
         width: 28,
         height: 28,
-        borderRadius: radii.control,
+        borderRadius: isMac() ? 9999 : radii.control,
         backgroundColor: props.pinned() ? colors.subtleHover : "transparent",
       }, COLOR_TRANSITION]}
       hoverStyle={{ backgroundColor: colors.subtleHover }}
@@ -351,10 +351,20 @@ export function TranslateWindowContent() {
       <View
         class="flex-row items-center"
         desktop={{ windowDrag: true }}
-        style={[{ height: 38, paddingLeft: captionInsetLeft(), paddingRight: captionInsetRight() }, motion.style]}
+        style={[{ height: mac ? 40 : 38, paddingLeft: captionInsetLeft(), paddingRight: captionInsetRight() }, motion.style]}
       >
-        <IconImage name="logo" size={16} />
-        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12.5, color: colors.textPrimary, marginLeft: 8 }}>
+        <If when={!mac}>
+          <IconImage name="logo" size={16} />
+        </If>
+        <Text
+          style={{
+            fontFamily: FLUENT_FONT,
+            fontSize: mac ? 13 : 12.5,
+            fontWeight: mac ? "600" : "normal",
+            color: colors.textPrimary,
+            marginLeft: mac ? 0 : 8,
+          }}
+        >
           {playback()?.state === "loading" ? "正在合成…" : playback()?.state === "playing" ? "正在朗读" : "翻译"}
         </Text>
         <If when={statusBadge() !== null}>

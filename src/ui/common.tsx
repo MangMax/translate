@@ -78,9 +78,28 @@ export function Entrance(props: { children?: any; delay?: number; distance?: num
  *
  * Rotation accumulates so repeat toggles never flip backwards. */
 export function AnimatedChevron(props: { up: () => boolean; size?: number; color?: string }) {
+  const size = props.size ?? 12;
+  if (isMac()) {
+    // Native macOS disclosure chevron: rotates 0deg (right) -> 90deg (down) smoothly without WinUI's Lottie dive.
+    const rotation = createAnimatedValue(props.up() ? 90 : 0);
+    let mounted = false;
+    effect(() => {
+      const target = props.up() ? 90 : 0;
+      if (!mounted) {
+        mounted = true;
+        rotation.set(target);
+        return;
+      }
+      rotation.timing(target, { duration: 160, easing: Easing.bezier(0.22, 1, 0.36, 1) });
+    });
+    return (
+      <View style={{ transform: [{ rotate: rotation }] }}>
+        <IconImage name="chevron-right" size={size} color={props.color ?? colors.textSecondary} />
+      </View>
+    );
+  }
   const rotation = createAnimatedValue(props.up() ? 180 : 0);
   const lift = createAnimatedValue(0);
-  const size = props.size ?? 12;
   effect(() => {
     const expanding = props.up();
     const from = expanding ? 0 : 180;
@@ -316,12 +335,58 @@ export function FluentTextBox(props: {
   height?: number;
   invalid?: boolean;
   fontSize?: number;
+  paddingLeft?: number;
   paddingRight?: number;
+  pill?: boolean;
   onPaste?: () => void;
   submitBehavior?: "newline" | "submit" | "blur";
   focusToken?: () => number;
 }) {
+  const mac = isMac();
   const restStroke = props.invalid ? colors.systemError : colors.controlStroke;
+  if (mac) {
+    // Native macOS NSTextField / NSSearchField: uniform hairline bezel + soft outer focus ring (never a bottom accent line).
+    const radius = props.pill ? 9999 : 8;
+    return (
+      <Input
+        value={props.value()}
+        placeholder={props.placeholder ?? ""}
+        accessibilityLabel={props.accessibilityLabel ?? (props.placeholder || undefined)}
+        masked={props.masked ?? false}
+        multiline={props.multiline ?? false}
+        autoCorrect={false}
+        autoCapitalize="none"
+        submitBehavior={props.submitBehavior as never}
+        onPaste={props.onPaste}
+        onChange={(e: { value: string }) => props.onChange(e.value)}
+        style={{
+          width: props.width,
+          height: props.height ?? 28,
+          fontSize: props.fontSize ?? 13,
+          lineHeight: props.multiline ? 19 : undefined,
+          fontFamily: FLUENT_FONT,
+          paddingLeft: props.paddingLeft ?? (props.pill ? 30 : 10),
+          paddingRight: props.paddingRight ?? 10,
+          paddingTop: props.multiline ? 7 : 4,
+          paddingBottom: props.multiline ? 7 : 4,
+          color: colors.textPrimary,
+          placeholderColor: colors.textTertiary,
+          backgroundColor: colors.controlInputFill,
+          borderRadius: radius,
+          borderCurve: "continuous",
+          borderWidth: 0.5,
+          borderColor: restStroke,
+        }}
+        focusStyle={{
+          backgroundColor: colors.controlInputActive,
+          borderWidth: 1,
+          borderColor: props.invalid ? colors.systemError : accentColors().defaultFill,
+          outlineWidth: 2.5,
+          outlineColor: props.invalid ? "rgba(255,69,58,0.28)" : colors.focusOuter,
+        }}
+      />
+    );
+  }
   return (
     <Input
       value={props.value()}
@@ -340,7 +405,7 @@ export function FluentTextBox(props: {
         fontSize: props.fontSize ?? metrics.fontBody,
         lineHeight: props.multiline ? 20 : undefined,
         fontFamily: FLUENT_FONT,
-        paddingLeft: 10,
+        paddingLeft: props.paddingLeft ?? 10,
         paddingRight: props.paddingRight ?? 8,
         paddingTop: props.multiline ? 8 : 5,
         paddingBottom: props.multiline ? 8 : 6,

@@ -2,7 +2,7 @@ import { Image, Text, View } from "nsh";
 import { Tooltip } from "nsh/base";
 import { FLUENT_FONT, accentColors, colors, radii } from "../fluent";
 import { icon } from "../icons";
-import { isMac, macGlassStyle } from "../platform";
+import { isMac, isMacLiquidGlass, macGlassStyle } from "../platform";
 
 /** WinUI's control-level motion, shared so every control agrees. Durations
  * and the easing are the exact XAML theme values: fast animations run 83ms
@@ -140,6 +140,8 @@ export function FluentButton(props: {
         ? colors.systemError
         : colors.textPrimary;
 
+  const mac = isMac();
+  const macGlass = isMacLiquidGlass();
   return (
     <View
       role="button"
@@ -149,15 +151,18 @@ export function FluentButton(props: {
       onPress={props.disabled ? undefined : props.onPress}
       class="flex-row items-center justify-center"
       style={[{
-        height: props.small ? 28 : metrics.controlHeight,
-        paddingHorizontal: props.small ? 10 : 12,
-        paddingTop: 4,
-        paddingBottom: 5,
+        height: props.small ? (mac ? 26 : 28) : (mac ? 28 : metrics.controlHeight),
+        paddingHorizontal: props.small ? (mac ? 11 : 10) : (mac ? 14 : 12),
+        paddingTop: mac ? 3 : 4,
+        paddingBottom: mac ? 3 : 5,
         gap: 6,
-        borderRadius: radii.control,
-        ...(isMac() ? { borderCurve: "continuous" as const } : {}),
+        borderRadius: macGlass ? 9999 : mac ? 7 : radii.control,
+        ...(mac ? { borderCurve: "continuous" as const } : {}),
+        ...(macGlass && !props.accent && !props.subtle && !props.destructive
+          ? { glassEffect: "regular interactive" as const }
+          : {}),
         backgroundColor: bgRest,
-        borderWidth: isMac() ? 0.5 : 1,
+        borderWidth: mac ? 0.5 : 1,
         ...border,
       }, COLOR_TRANSITION]}
       hoverStyle={props.disabled ? undefined : { backgroundColor: bgHover }}
@@ -176,7 +181,8 @@ export function FluentButton(props: {
       <Text
         style={{
           fontFamily: FLUENT_FONT,
-          fontSize: props.small ? 12.5 : metrics.fontBody,
+          fontSize: props.small ? 12.5 : (mac ? 13 : metrics.fontBody),
+          fontWeight: mac && props.accent ? "500" : "normal",
           color: fg,
         }}
       >
@@ -204,6 +210,7 @@ export function IconButton(props: {
   compact?: boolean;
 }) {
   const box = props.box ?? (props.compact ? 28 : metrics.iconButtonSize);
+  const mac = isMac();
   return (
     <View
       role="button"
@@ -215,8 +222,7 @@ export function IconButton(props: {
       style={[{
         width: box,
         height: box,
-        borderRadius: radii.control,
-        ...(isMac() ? { borderCurve: "continuous" as const } : {}),
+        borderRadius: mac ? 9999 : radii.control,
         backgroundColor: props.active ? colors.subtleHover : "transparent",
         opacity: props.disabled ? 0.4 : 1,
       }, COLOR_TRANSITION]}

@@ -30,26 +30,45 @@ export function SettingsGroup(props: { children?: any }) {
 /** One row = one WinUI Toolkit SettingsCard: 20px Fluent glyph + title/description
  * stack on the left, aligned action control on the right. */
 export function SettingsCardRow(props: { title: string; description?: string; icon?: string; children?: any }) {
+  const mac = isMac();
   return (
     <FluentCard>
       <View
         style={{
           flexDirection: "row",
           alignItems: "center",
-          paddingHorizontal: 16,
-          paddingVertical: 14,
-          minHeight: props.description ? 66 : 52,
+          paddingHorizontal: mac ? 14 : 16,
+          paddingVertical: mac ? 11 : 14,
+          minHeight: props.description ? (mac ? 54 : 66) : (mac ? 44 : 52),
         }}
       >
         {props.icon ? (
-          <View class="items-center justify-center" style={{ width: 20, height: 20, marginRight: 16 }}>
-            <IconImage name={props.icon} size={20} color={colors.textPrimary} />
-          </View>
+          mac ? (
+            <View
+              class="items-center justify-center"
+              style={{
+                width: 28,
+                height: 28,
+                marginRight: 12,
+                borderRadius: 7,
+                borderCurve: "continuous",
+                backgroundColor: colors.subtleFillSecondary,
+                borderWidth: 0.5,
+                borderColor: colors.controlStroke,
+              }}
+            >
+              <IconImage name={props.icon} size={15} color={colors.textPrimary} />
+            </View>
+          ) : (
+            <View class="items-center justify-center" style={{ width: 20, height: 20, marginRight: 16 }}>
+              <IconImage name={props.icon} size={20} color={colors.textPrimary} />
+            </View>
+          )
         ) : null}
         <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, paddingRight: 16 }}>
-          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textPrimary, lineHeight: 20 }}>{props.title}</Text>
+          <Text style={{ fontFamily: FLUENT_FONT, fontSize: mac ? 13.5 : 14, color: colors.textPrimary, lineHeight: mac ? 19 : 20 }}>{props.title}</Text>
           {props.description ? (
-            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary, marginTop: 2, lineHeight: 16 }}>{props.description}</Text>
+            <Text style={{ fontFamily: FLUENT_FONT, fontSize: mac ? 11.5 : 12, color: colors.textSecondary, marginTop: 2, lineHeight: 16 }}>{props.description}</Text>
           ) : null}
         </View>
         {props.children}

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "nsh/test";
 import { MAC_TRAY_ICON_URI, TRAY_ICON_URI, trayIconUri } from "../src/trayIcon";
+import { dropdownLayout } from "../src/ui/controls/dropdownLayout";
 import { radii } from "../src/ui/fluent";
 import {
   formatShortcut,
@@ -72,5 +73,26 @@ describe("dual-platform native appearance", () => {
     } finally {
       setPlatformOverrideForTest(null);
     }
+  });
+
+  test("macOS dropdown uses compact 28pt NSMenu stride anchored below trigger", () => {
+    const items = [
+      { value: "auto", title: "自动检测" },
+      { value: "zh-Hans", title: "简体中文" },
+      { value: "en", title: "英语" },
+    ];
+    const layout = dropdownLayout({
+      trigger: { x: 100, y: 120, width: 92, height: 26 },
+      area: { origin: { x: 0, y: 0 }, size: { width: 1440, height: 900 } },
+      owner: { origin: { x: 80, y: 80 }, size: { width: 560, height: 480 } },
+      items,
+      selectedIndex: 1,
+      menu: false,
+      popupWidth: 230,
+      mac: true,
+    });
+    expect(layout.stride).toBe(28);
+    // Must open cleanly below the trigger (120 + 26 + 6 = 152), not item-aligned over it.
+    expect(layout.paneY).toBe(152);
   });
 });

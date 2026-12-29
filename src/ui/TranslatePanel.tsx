@@ -31,6 +31,7 @@ import {
 import { fromTag, toTag, inputText, handle, run, schedule, clearDraft, seedDraft } from "../core/session";
 import { storageWarning } from "../settings";
 import { ChannelRow, SpeakerButton } from "./translate/ChannelCard";
+import { formatShortcut, isMac } from "./platform";
 
 export interface TranslatePanelProps {
   /** External text to translate; changes re-seed the input. */
@@ -231,8 +232,10 @@ export function TranslatePanel(props: TranslatePanelProps) {
     }
   };
 
+  const mac = isMac();
   const charCount = () => inputText().trim().length;
-  const screenshotKeyHint = () => settings().hotkeys.screenshot ? settings().hotkeys.screenshot.toUpperCase() : "";
+  const screenshotKeyHint = () => settings().hotkeys.screenshot ? formatShortcut(settings().hotkeys.screenshot) : "";
+  const copyShortcutHint = () => formatShortcut("ctrl+enter");
 
   return (
     <View
@@ -243,15 +246,33 @@ export function TranslatePanel(props: TranslatePanelProps) {
         void importImage(event.files[0]?.file ?? undefined, event.uris[0]);
       }}
     >
-      {/* Top input zone on subtle WinUI acrylic-layer surface */}
+      {/* Input zone:
+          - Windows: edge-to-edge subtle acrylic band with bottom accent focus line.
+          - macOS: inset continuous-corner rounded glass card with uniform macOS focus ring. */}
       <View
-        style={{
-          backgroundColor: colors.layerOnAcrylic,
-          borderBottomWidth: 1,
-          borderBottomColor: inputFocused() ? accentColors().defaultFill : colors.dividerStroke,
-          position: "relative",
-          zIndex: 1,
-        }}
+        style={
+          mac
+            ? {
+                marginHorizontal: 14,
+                marginTop: 4,
+                marginBottom: 4,
+                borderRadius: 12,
+                borderCurve: "continuous",
+                backgroundColor: inputFocused() ? colors.controlInputActive : colors.controlInputFill,
+                borderWidth: inputFocused() ? 1 : 0.5,
+                borderColor: inputFocused() ? accentColors().defaultFill : colors.cardStroke,
+                borderTopColor: inputFocused() ? accentColors().defaultFill : colors.controlElevationTop,
+                position: "relative",
+                zIndex: 1,
+              }
+            : {
+                backgroundColor: colors.layerOnAcrylic,
+                borderBottomWidth: 1,
+                borderBottomColor: inputFocused() ? accentColors().defaultFill : colors.dividerStroke,
+                position: "relative",
+                zIndex: 1,
+              }
+        }
       >
         <View
           onMouseMove={comparison.move}
@@ -402,8 +423,8 @@ export function TranslatePanel(props: TranslatePanelProps) {
         </If>
       </View>
 
-      {/* Language & action toolbar: aligned with input text edge at x=16 */}
-      <View class="flex-row items-center" style={{ height: 38, paddingHorizontal: 8 }}>
+      {/* Language & action toolbar */}
+      <View class="flex-row items-center" style={{ height: mac ? 36 : 38, paddingHorizontal: mac ? 12 : 8 }}>
         <LanguagePicker
           includeAuto
           subtle
@@ -511,7 +532,7 @@ export function TranslatePanel(props: TranslatePanelProps) {
             />
           </View>
           <Text style={{ fontFamily: FLUENT_FONT, fontSize: 11.5, color: colors.textTertiary, marginTop: 12 }}>
-            支持拖入或粘贴图片识别 · Ctrl+Enter 复制首条译文
+            {`支持拖入或粘贴图片识别 · ${copyShortcutHint()} 复制首条译文`}
           </Text>
         </View>
       </If>

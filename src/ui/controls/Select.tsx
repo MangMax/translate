@@ -86,7 +86,7 @@ export function WinUISelect(props: {
     dropdownRequest.set({
       token, ownerId:ownerWindow.id, area, items, selectedIndex,
       ...dropdownLayout({ trigger, area, owner:state.contentBounds, items, selectedIndex,
-        menu:Boolean(props.triggerLabel || props.triggerIcon), popupWidth:props.popupWidth, maxPopupHeight:props.maxPopupHeight }),
+        menu:Boolean(props.triggerLabel || props.triggerIcon), popupWidth:props.popupWidth, maxPopupHeight:props.maxPopupHeight, mac: isMac() }),
       accessibilityLabel: props.accessibilityLabel,
       onSelect: (value: string) => props.onChange(value),
     });
@@ -107,6 +107,7 @@ export function WinUISelect(props: {
     </View>;
   }
   const activeEmph = () => Boolean(props.emphasized?.());
+  const mac = isMac();
   return (
     <View
       ref={(ref: any) => (triggerRef = ref)}
@@ -116,16 +117,15 @@ export function WinUISelect(props: {
       onPress={() => void open()}
       class="flex-row items-center justify-between"
       style={[{
-        height: props.subtle ? 28 : metrics.controlHeight,
+        height: props.subtle ? (mac ? 26 : 28) : (mac ? 28 : metrics.controlHeight),
         minWidth: props.subtle ? 0 : props.minWidth ?? 92,
-        // XAML ComboBoxPadding = 12,5,0,7: the label starts 12px in.
-        paddingLeft: props.subtle ? 8 : 12,
-        paddingTop: props.subtle ? 3 : 5,
-        paddingBottom: props.subtle ? 5 : 7,
-        borderRadius: radii.control,
-        ...(isMac() ? { borderCurve: "continuous" as const } : {}),
+        paddingLeft: props.subtle ? (mac ? 9 : 8) : (mac ? 10 : 12),
+        paddingTop: props.subtle ? 2 : (mac ? 3 : 5),
+        paddingBottom: props.subtle ? (mac ? 2 : 5) : (mac ? 3 : 7),
+        borderRadius: mac ? 7 : radii.control,
+        ...(mac ? { borderCurve: "continuous" as const } : {}),
         backgroundColor: props.subtle ? (activeEmph() ? colors.subtleFillSecondary : "transparent") : colors.controlFill,
-        borderWidth: props.subtle ? 0 : isMac() ? 0.5 : 1,
+        borderWidth: props.subtle ? 0 : mac ? 0.5 : 1,
         borderColor: props.subtle ? "transparent" : colors.controlStroke,
         borderTopColor: props.subtle ? "transparent" : colors.controlElevationTop,
         borderBottomColor: props.subtle ? "transparent" : colors.controlElevationBottom,
@@ -140,13 +140,16 @@ export function WinUISelect(props: {
         {props.leadingIcon && (props.alwaysShowIcon || activeEmph()) ? (
           <IconImage name={props.leadingIcon} size={13} color={activeEmph() ? accentColors().text : colors.textSecondary} />
         ) : null}
-        <Text style={{ fontFamily: FLUENT_FONT, fontSize: metrics.fontBody, color: activeEmph() ? accentColors().text : colors.textPrimary }}>
+        <Text style={{ fontFamily: FLUENT_FONT, fontSize: mac ? 13 : metrics.fontBody, color: activeEmph() ? accentColors().text : colors.textPrimary }}>
           {props.triggerLabel ?? props.triggerValue?.() ?? props.items.find((item) => item.value === props.value())?.title ?? props.value()}
         </Text>
       </View>
-      {/* XAML ComboBox: the 12px chevron sits 14px in from the right edge. */}
-      <View style={props.subtle ? { marginLeft: 4, marginRight: 6 } : { marginLeft: 8, marginRight: 14 }}>
-        <IconImage name="chevron-down" size={12} color={activeEmph() ? accentColors().text : colors.textSecondary} />
+      <View style={props.subtle ? { marginLeft: 4, marginRight: mac ? 7 : 6 } : { marginLeft: 8, marginRight: mac ? 8 : 14 }}>
+        <IconImage
+          name={mac ? "chevron-up-down" : "chevron-down"}
+          size={mac ? 11 : 12}
+          color={activeEmph() ? accentColors().text : colors.textSecondary}
+        />
       </View>
     </View>
   );

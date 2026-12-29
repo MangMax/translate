@@ -142,6 +142,39 @@ const SEARCH_INDEX: Array<{ page: PageId; icon: string; title: string; caption: 
 
 /** PowerToys' TitleBar AutoSuggestBox with clear button + Find glyph. */
 function SettingsSearch(props: { query: () => string; width: () => number; onQuery: (value: string) => void }) {
+  const mac = isMac();
+  if (mac) {
+    // Native macOS NSSearchField: pill capsule with leading magnifier on the left and clear button on the right.
+    return (
+      <View style={{ width: props.width(), position: "relative" }}>
+        <FluentTextBox
+          pill
+          width={props.width()}
+          height={28}
+          value={props.query}
+          placeholder="搜索设置"
+          onChange={props.onQuery}
+          paddingLeft={30}
+          paddingRight={props.query() ? 30 : 12}
+        />
+        <View class="items-center justify-center" style={{ position: "absolute", left: 6, top: 1, width: 24, height: 26, pointerEvents: "none" }}>
+          <IconImage name="search" size={13} color={colors.textTertiary} />
+        </View>
+        <If when={Boolean(props.query())}>
+          <View class="items-center justify-center" style={{ position: "absolute", right: 3, top: 2, height: 24 }}>
+            <IconButton
+              name="close"
+              size={11}
+              box={22}
+              color={colors.textSecondary}
+              accessibilityLabel="清除搜索"
+              onPress={() => props.onQuery("")}
+            />
+          </View>
+        </If>
+      </View>
+    );
+  }
   return (
     <View style={{ width: props.width(), position: "relative" }}>
       <FluentTextBox
@@ -335,8 +368,10 @@ export function SettingsContent() {
         style={{ height: mac ? 52 : 48, paddingLeft: captionInsetLeft(), paddingRight: captionInsetRight(), position: "relative" }}
       >
         <View class="flex-row items-center">
-          <IconImage name="logo" size={16} />
-          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, fontWeight: mac ? "600" : "normal", color: colors.textPrimary, marginLeft: 10 }}>翻译设置</Text>
+          <If when={!mac}>
+            <IconImage name="logo" size={16} />
+          </If>
+          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, fontWeight: mac ? "600" : "normal", color: colors.textPrimary, marginLeft: mac ? 0 : 10 }}>翻译设置</Text>
         </View>
         <View
           desktop={{ windowDrag: false }}

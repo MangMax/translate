@@ -10,12 +10,12 @@ import { describe } from "../providers/modalities";
 // this host positions the shell there imperatively and then corrects the
 // residual frameless-border offset by measuring the pane itself once it
 // has laid out.
-import { Scroll, Text, View, effect, keymap, signal, untracked } from "nsh";
+import { Scroll, Text, View, createMotion, effect, keymap, signal, untracked } from "nsh";
 import { revealOffset } from "./controls/dropdownLayout";
 import { Window } from "nsh/desktop";
 import { dropdownHighlight, dropdownLastBlurClose, dropdownRequest, type DropdownSpec } from "../state";
 import { FLUENT_FONT, accentColors, colors, radii } from "./fluent";
-import { fluentTooltip, motionTokens } from "./common";
+import { IconImage, fluentTooltip, motionTokens } from "./common";
 import { isMac, macGlassStyle, macWindowBackdrop } from "./platform";
 
 /** Transparent air around the pane so its drawn shadow survives: the
@@ -151,6 +151,61 @@ export function useDropdownKeys(windowId: string): void {
   });
 }
 
+function MacDropdownRow(props: {
+  item: import("../state").DropdownItem;
+  index: number;
+  stride: number;
+  selected: boolean;
+  highlight: () => number;
+  onHover: () => void;
+  onChoose: () => void;
+  rowRef?: (ref: any) => void;
+}) {
+  const active = () => !props.item.disabled && props.highlight() === props.index;
+  const fg = () => (props.item.disabled ? colors.textDisabled : active() ? "#FFFFFF" : colors.textPrimary);
+  return (
+    <View
+      ref={props.rowRef}
+      role="option"
+      accessibilityState={{ selected: props.selected, disabled: Boolean(props.item.disabled) }}
+      accessibilityLabel={props.item.capability ? props.item.title + "，" + describe(props.item.capability) : props.item.title}
+      tooltip={fluentTooltip(props.item.capability ? props.item.title + " · " + describe(props.item.capability) : props.item.title.length > 24 ? props.item.title : undefined)}
+      onPress={props.item.disabled ? undefined : () => props.onChoose()}
+      onMouseMove={props.onHover}
+      class="flex-row items-center"
+      style={{
+        marginHorizontal: 5,
+        marginVertical: 1,
+        height: props.stride - 2,
+        flexShrink: 0,
+        paddingLeft: 8,
+        paddingRight: 10,
+        borderRadius: 7,
+        borderCurve: "continuous",
+        backgroundColor: active() ? accentColors().defaultFill : "transparent",
+      }}
+    >
+      {/* Native macOS NSMenu checkmark gutter (never a WinUI vertical pill bar). */}
+      <View class="items-center justify-center" style={{ width: 16, height: 16, marginRight: 4 }}>
+        {props.selected ? <IconImage name="check" size={12} color={fg()} /> : null}
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text
+          style={{
+            fontFamily: FLUENT_FONT,
+            fontSize: 13,
+            numberOfLines: 1,
+            color: fg(),
+          }}
+        >
+          {props.item.title}
+        </Text>
+      </View>
+      {props.item.capability ? <View style={{ paddingLeft: 8 }}><ModelBadges info={props.item.capability} embedded /></View> : null}
+    </View>
+  );
+}
+
 function DropdownRow(props: {
   item: import("../state").DropdownItem;
   index: number;
@@ -161,6 +216,7 @@ function DropdownRow(props: {
   onChoose: () => void;
   rowRef?: (ref: any) => void;
 }) {
+  if (isMac()) return <MacDropdownRow {...props} />;
   return (
     <View
       ref={props.rowRef}
@@ -235,8 +291,10 @@ function DropdownContent(props: { spec: DropdownSpec }) {
   // because this popup is a non-activating shell that never takes the
   // keyboard focus — XAML's input-only popup arrangement.
   dropdownHighlight.set(spec.selectedIndex);
+  const mac = isMac();
+  const macMotion = createMotion({ initial: { opacity: mac ? 0 : 1, scale: mac ? 0.96 : 1 } });
   const clip = signal<string | null>(null);
-  const shadowLayers = signal(PANE_SHADOW_HIDDEN);
+  const shadowLayers = signal(mac ? PANE_SHADOW : PANE_SHADOW_HIDDEN);
   const posAdjust = signal({ x: 0, y: 0 });
   let paneRef: any = null;
   let scrollRef: any = null;
@@ -341,32 +399,45 @@ function DropdownContent(props: { spec: DropdownSpec }) {
       }
     }, 150);
 
-    // The opening split: the first frame is the half-height clip centered
-    // on the selected row, grown open one frame later (the transition
-    // carries the expansion). The shadow rides its own delayed fade-in
-    // (250ms hidden, then ~250ms in) exactly as the machine plays it.
-    clip.set(stripClip);
     const timers: Array<ReturnType<typeof setTimeout>> = [];
-    timers.push(
-      setTimeout(() => {
-        clip.set(fullClip);
-      }, 30),
-      setTimeout(() => {
-        shadowLayers.set(PANE_SHADOW);
-      }, 30 + SHADOW_DELAY_MS),
-      // The scroll position that keeps the selected row over the trigger
-      // applies once the scroll view exists — before any frame shows, so
-      // the list never visibly jumps.
-      setTimeout(() => {
-        if (scrollRef && spec.scrollY > 0) {
-          try {
-            scrollRef.scrollTo({ y: spec.scrollY, animated: false });
-          } catch {
-            // The scroll view may not be ready on the very first frame.
+    if (mac) {
+      // Pure macOS popover open: crisp fade + subtle scale, no WinUI SplitOpen clip-wipe.
+      void macMotion.play({
+        keyframes: { opacity: [0, 1], scale: [0.96, 1] },
+        duration: 110,
+        easing: "easeOut",
+      });
+      timers.push(
+        setTimeout(() => {
+          if (scrollRef && spec.scrollY > 0) {
+            try {
+              scrollRef.scrollTo({ y: spec.scrollY, animated: false });
+            } catch {
+              // Scroll view may not be ready on frame 0.
+            }
           }
-        }
-      }, 0),
-    );
+        }, 0),
+      );
+    } else {
+      clip.set(stripClip);
+      timers.push(
+        setTimeout(() => {
+          clip.set(fullClip);
+        }, 30),
+        setTimeout(() => {
+          shadowLayers.set(PANE_SHADOW);
+        }, 30 + SHADOW_DELAY_MS),
+        setTimeout(() => {
+          if (scrollRef && spec.scrollY > 0) {
+            try {
+              scrollRef.scrollTo({ y: spec.scrollY, animated: false });
+            } catch {
+              // The scroll view may not be ready on the very first frame.
+            }
+          }
+        }, 0),
+      );
+    }
 
     // Frameless shells carry an invisible resize border, so the shell's
     // screen origin is not the pane's. Measure the pane once it has laid
@@ -441,6 +512,49 @@ function DropdownContent(props: { spec: DropdownSpec }) {
           outer rounded box (its cast shape stays the pane's, rounded, for
           the whole wipe — as XAML's ThemeShadow does) while the SplitOpen/
           SplitClose clip retracts an inner wrapper around the visuals. */}
+      {mac ? (
+        <View
+          macos={macWindowBackdrop("menu")}
+          style={[
+            {
+              width: spec.paneWidth,
+              height: spec.paneHeight,
+              paddingVertical: 5,
+              borderRadius: radii.overlay,
+              borderCurve: "continuous",
+              borderWidth: 0.5,
+              borderColor: colors.flyoutStroke,
+              backgroundColor: colors.flyoutFill,
+              boxShadow: PANE_SHADOW,
+              overflow: "hidden",
+            },
+            macGlassStyle("popover", radii.overlay),
+            macMotion.style,
+          ]}
+        >
+          <Scroll
+            ref={(ref: any) => (scrollRef = ref)}
+            class="flex-1"
+            onScroll={e => { offset = e.offset.y; }}
+            role="listbox"
+            accessibilityLabel={spec.accessibilityLabel}
+            accessibilityActiveDescendant={rowRefs[dropdownHighlight()] ?? null}
+          >
+            {spec.items.map((item, index) => (
+              <DropdownRow
+                item={item}
+                index={index}
+                stride={spec.stride}
+                selected={index === spec.selectedIndex}
+                highlight={() => dropdownHighlight()}
+                onHover={() => { if (!item.disabled && dropdownHighlight() !== index) dropdownHighlight.set(index); }}
+                onChoose={() => choose(index)}
+                rowRef={(ref: any) => (rowRefs[index] = ref)}
+              />
+            ))}
+          </Scroll>
+        </View>
+      ) : (
       <View
         style={{
           width: spec.paneWidth,
@@ -465,24 +579,17 @@ function DropdownContent(props: { spec: DropdownSpec }) {
         }}
       >
       <View
-        macos={macWindowBackdrop("menu")}
-        style={[
-          {
-            width: spec.paneWidth,
-            height: spec.paneHeight,
-            paddingVertical: 4,
-            borderRadius: radii.overlay,
-            borderWidth: isMac() ? 0.5 : 1,
-            borderColor: colors.flyoutStroke,
-            backgroundColor: colors.flyoutFill,
-            overflow: "hidden",
-          },
-          isMac() ? macGlassStyle("popover", radii.overlay) : undefined,
-        ]}
+        style={{
+          width: spec.paneWidth,
+          height: spec.paneHeight,
+          paddingVertical: 4,
+          borderRadius: radii.overlay,
+          borderWidth: 1,
+          borderColor: colors.flyoutStroke,
+          backgroundColor: colors.flyoutFill,
+          overflow: "hidden",
+        }}
       >
-        {/* role listbox with the keyboard-highlighted row as its active
-            descendant: a screen reader follows the keys the owning window's
-            keymap moves, the combobox-list arrangement aria describes. */}
         <Scroll
           ref={(ref: any) => (scrollRef = ref)}
           class="flex-1"
@@ -507,6 +614,7 @@ function DropdownContent(props: { spec: DropdownSpec }) {
       </View>
       </View>
       </View>
+      )}
       </View>
     </View>
   );

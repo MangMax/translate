@@ -13,9 +13,11 @@ export function displayArea(areas: Rect[], trigger: Trigger) {
 
 // Size for 14pt UI text and the actual number of modality icons. The caller's
 // width is a ceiling for long IDs, never a fixed width for a short list.
-export function optionWidth(item: DropdownItem) {
-  let width = 40;
-  for (const ch of item.title) width += /[^\x00-\xff]/.test(ch) ? 15 : /[MW@]/.test(ch) ? 13 : 8;
+export function optionWidth(item: DropdownItem, mac = false) {
+  let width = mac ? 52 : 40;
+  for (const ch of item.title) {
+    width += /[^\x00-\xff]/.test(ch) ? (mac ? 14 : 15) : /[MW@]/.test(ch) ? (mac ? 12 : 13) : (mac ? 7.5 : 8);
+  }
   const c = item.capability;
   if (c) {
     const icons = c.evidence === "unknown" ? 1 :
@@ -27,31 +29,35 @@ export function optionWidth(item: DropdownItem) {
 
 export function dropdownLayout(args: {
   trigger: Trigger; area: Rect; owner: Rect; items: DropdownItem[]; selectedIndex: number;
-  menu: boolean; popupWidth?: number; maxPopupHeight?: number;
+  menu: boolean; popupWidth?: number; maxPopupHeight?: number; mac?: boolean;
 }) {
   const {trigger: t, area, owner, items, selectedIndex, menu} = args;
-  const stride = menu ? 42 : 37;
+  const mac = Boolean(args.mac);
+  const stride = mac ? 28 : menu ? 42 : 37;
   const minX = area.origin.x + 4, minY = area.origin.y + 4;
   const right = area.origin.x + area.size.width - 4, bottom = area.origin.y + area.size.height - 4;
-  const content = items.reduce((w,item) => Math.max(w, optionWidth(item)), 0);
-  const width = Math.min(right - minX, Math.max(menu ? 132 : t.width, Math.min(content, args.popupWidth ?? t.width)));
+  const content = items.reduce((w,item) => Math.max(w, optionWidth(item, mac)), 0);
+  const width = Math.min(right - minX, Math.max(menu ? 132 : mac ? 148 : t.width, Math.min(content, args.popupWidth ?? t.width)));
   const limit = Math.min(args.maxPopupHeight ?? 328, bottom - minY);
   const rows = Math.min(items.length, Math.max(1, Math.floor((limit - 2*padding)/stride)));
   const height = Math.min(bottom - minY, 2*padding + rows*stride);
   const alignRight = menu || t.x + t.width/2 > owner.origin.x + owner.size.width/2;
   const x = clamp(alignRight ? t.x + t.width - width : t.x, minX, right - width);
   let y: number, scrollY = 0;
-  if (menu) {
-    const below = t.y + t.height + 4;
-    y = clamp(below + height <= bottom ? below : t.y - height - 4, minY, bottom - height);
+  if (menu || mac) {
+    // macOS NSMenu / PopUpButton popover anchors cleanly below the trigger (or flips above near the bottom edge).
+    const gap = mac ? 6 : 4;
+    const below = t.y + t.height + gap;
+    y = clamp(below + height <= bottom ? below : t.y - height - gap, minY, bottom - height);
+    if (mac && items.length > rows) {
+      const targetTop = Math.max(0, (selectedIndex - Math.floor(rows / 2)) * stride);
+      scrollY = clamp(targetTop, 0, (items.length - rows) * stride);
+    }
   } else {
-    // Position the visible rows, not the whole catalog. At the first/last
-    // pages keep the chosen row over the trigger and scroll only the list.
+    // Windows WinUI ComboBox: item-aligned over the trigger.
     const topAtZero = t.y + t.height/2 - padding - (selectedIndex + .5)*stride;
     const first = clamp(selectedIndex - Math.floor(rows/2), 0, items.length - rows);
     y = clamp(topAtZero + first*stride, minY, bottom - height);
-    // At the work-area edge, keep the whole selection visible even if
-    // its center has to move a few points away from the trigger.
     scrollY = revealOffset(selectedIndex, stride, height,
       clamp(y - topAtZero, 0, (items.length - rows)*stride));
   }
