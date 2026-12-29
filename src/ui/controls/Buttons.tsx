@@ -23,10 +23,12 @@ export const COLOR_TRANSITION = {
 } as const;
 
 export function IconImage(props: { name: string; size?: number; color?: string }) {
-  const size = props.size ?? 16;
-  const col = props.color ?? colors.textPrimary;
-  const src = (isMac() ? sfSymbolUri(props.name, size, col) : null) ?? icon(props.name, col);
-  return <Image src={src} style={{ width: size, height: size }} />;
+  const size = () => props.size ?? 16;
+  const src = () => {
+    const col = props.color ?? colors.textPrimary;
+    return (isMac() ? sfSymbolUri(props.name, size(), col) : null) ?? icon(props.name, col);
+  };
+  return <Image src={src()} style={{ width: size(), height: size() }} />;
 }
 
 /** WinUI 3 ToolTip element (ToolTip_themeresources.xaml): 12px Segoe UI,

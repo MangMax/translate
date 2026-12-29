@@ -26,12 +26,13 @@ export function Choice(props: {
   label: string;
   description?: string;
   icon?: string;
+  first?: boolean;
   value: () => string;
   choose: (value: string) => void;
   items: string[][];
 }) {
   return (
-    <SettingsCardRow icon={props.icon} title={props.label} description={props.description}>
+    <SettingsCardRow first={props.first} icon={props.icon} title={props.label} description={props.description}>
       <WinUISelect
         accessibilityLabel={props.label}
         minWidth={SETTING_CONTROL_WIDTH}
@@ -125,8 +126,9 @@ function OcrPicker() {
     }
   }
   return (
-    <View style={{ gap: 2 }}>
+    <View style={{ gap: isMac() ? 0 : 2 }}>
       <SettingsCardRow
+        first
         icon="scan-line"
         title="本机 OCR 引擎"
         description="离线识别截屏与图片中的中英文文字"
@@ -218,8 +220,9 @@ function UpdateCard() {
     return raw.length > 260 ? raw.slice(0, 260) + "…" : raw;
   };
   return (
-    <View style={{ gap: 2 }}>
+    <View style={{ gap: isMac() ? 0 : 2 }}>
       <SettingsCardRow
+        first
         icon="refresh-ccw"
         title={`翻译 v${currentAppVersion()}`}
         description={description()}
@@ -355,7 +358,7 @@ export function GeneralPage() {
 
       <GroupLabel first text="翻译语言" />
       <SettingsGroup>
-        <SettingsCardRow icon="globe" title="我的语言" description="其他语言的文字翻译成它">
+        <SettingsCardRow first icon="globe" title="我的语言" description="其他语言的文字翻译成它">
           <LanguageMenu value={() => settings().ownLanguage} onSelect={(tag) => patchSettings({ ownLanguage: tag })} />
         </SettingsCardRow>
         <SettingsCardRow icon="globe" title="外语" description="我的语言的文字翻译成它">
@@ -366,6 +369,7 @@ export function GeneralPage() {
       <GroupLabel text="翻译方式" />
       <SettingsGroup>
         <Choice
+          first
           icon="routing"
           label="渠道调度"
           description="决定多个已启用渠道是同时查询、顺序回退还是按需加载"
@@ -396,7 +400,7 @@ export function GeneralPage() {
 
       <GroupLabel text="快捷键" />
       <SettingsGroup>
-        <HotkeyCard hotkey="selection" icon="keyboard" label="划词翻译" description="选中文字后按下，弹出跟随光标的翻译窗" />
+        <HotkeyCard first hotkey="selection" icon="keyboard" label="划词翻译" description="选中文字后按下，弹出跟随光标的翻译窗" />
         <HotkeyCard hotkey="input" icon="keyboard" label="输入翻译" description="呼出主窗口输入文本" />
         <HotkeyCard hotkey="extract" icon="scan-line" label="截图取词" description="仅用本机 OCR 识别并复制，不发送给翻译渠道" />
         <HotkeyCard hotkey="screenshot" icon="camera" label="截图翻译" description="冻结屏幕拖选区域，OCR 后翻译" />
@@ -421,14 +425,6 @@ export function GeneralPage() {
           label="图片文字识别"
           description="可选择已启用的视觉 AI 替代本机 OCR 识别图片"
         />
-        <If when={!!settings().visionId}>
-          <FluentInfoBar
-            compact
-            severity="warning"
-            message="已启用视觉 AI。截图仅发送框选部分，粘贴或拖入的图片会整张发给所选模型。截图取词仍只使用本机 OCR。"
-            style={{ marginVertical: 4 }}
-          />
-        </If>
         <ToggleCard
           icon="layout-compact"
           title="保留换行"
@@ -437,10 +433,19 @@ export function GeneralPage() {
           onChange={(value) => patchSettings({ ocrLineBreaks: value })}
         />
       </SettingsGroup>
+      <If when={!!settings().visionId}>
+        <FluentInfoBar
+          compact
+          severity="warning"
+          message="已启用视觉 AI。截图仅发送框选部分，粘贴或拖入的图片会整张发给所选模型。截图取词仍只使用本机 OCR。"
+          style={{ marginTop: 8 }}
+        />
+      </If>
 
       <GroupLabel text="隐私与朗读" />
       <SettingsGroup>
         <ToggleCard
+          first
           icon="shield"
           title="纯本地模式"
           description="仅允许回环地址上的 AI 和 LibreTranslate，使用本地语音并禁用联网图标。请自行确认本机服务不会转发到云端。"
@@ -477,17 +482,18 @@ export function GeneralPage() {
           label="AI 音标"
           description="点击原文下方「音标」按钮时按需生成国际音标 IPA"
         />
-        <FluentInfoBar
-          compact
-          severity="info"
-          message="在「翻译渠道」获取模型列表后可分别指定视觉、语音和音标模型。无痕及纯本地模式下朗读固定使用系统语音。"
-          style={{ marginTop: 4 }}
-        />
       </SettingsGroup>
+      <FluentInfoBar
+        compact
+        severity="info"
+        message="在「翻译渠道」获取模型列表后可分别指定视觉、语音和音标模型。无痕及纯本地模式下朗读固定使用系统语音。"
+        style={{ marginTop: 8 }}
+      />
 
       <GroupLabel text="行为" />
       <SettingsGroup>
         <ToggleCard
+          first
           icon="power"
           title="开机自动启动"
           description={isMac() ? "登录 macOS 后在顶部菜单栏静默待命" : "登录 Windows 后在后台托盘静默待命"}

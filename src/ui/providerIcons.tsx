@@ -286,7 +286,7 @@ export function ProviderIcon(props: IconProps) {
   const needsLightBacking = () => {
     if (!src() || colorScheme() === "light") return false;
     const hint = `${props.website ?? ""} ${props.explicit?.() ?? ""} ${props.name?.() ?? ""}`.toLowerCase();
-    return hint.includes("mymemory");
+    return hint.includes("mymemory") || hint.includes("libretranslate");
   };
   const inset = () => (needsLightBacking() ? 2 : 0);
   return (

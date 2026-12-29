@@ -9,7 +9,7 @@ import { capturingHotkey, settingsFocusUpdate } from "../state";
 import { FLUENT_FONT, FluentTextBox, IconButton, IconImage, accentColors, colors, fluentTooltip, motionTokens, radii } from "./common";
 import { isMac, macGlassStyle, macWindowBackdrop } from "./platform";
 import { GeneralPage } from "./settings/GeneralPage";
-import { ChannelsPage } from "./settings/ChannelsPage";
+import { ChannelsPage, selectedChannelId } from "./settings/ChannelsPage";
 import { addChannelOpen, AddChannelDialogContent } from "./settings/AddChannelDialog";
 import { HotkeyCaptureDialog } from "./settings/HotkeyDialog";
 export { validateHotkey, keystrokeKeys } from "./settings/HotkeyDialog";
@@ -251,7 +251,12 @@ export function SettingsContent() {
   });
   const motion = createMotion({ initial: { opacity: 1, translateY: 0 } });
   const selectPage = (next: PageId) => {
+    if (next === "channels" && page() === "channels" && selectedChannelId()) {
+      selectedChannelId.set(null);
+      return;
+    }
     if (next === page()) return;
+    selectedChannelId.set(null);
     page.set(next);
     // Reset scroll position to the top whenever switching settings pages so the
     // new page title and top group are always immediately visible.
@@ -461,9 +466,11 @@ export function SettingsContent() {
           >
             <View style={[motion.style, { paddingHorizontal: 24, paddingTop: 6, alignItems: "center" }]}>
               <View style={{ width: "100%", maxWidth: 960 }}>
-                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 28, fontWeight: "700", color: colors.textPrimary, marginBottom: 18 }}>
-                  {PAGE_TITLES[page()]}
-                </Text>
+                <If when={!(mac && page() === "channels" && Boolean(selectedChannelId()))}>
+                  <Text style={{ fontFamily: FLUENT_FONT, fontSize: 28, fontWeight: "700", color: colors.textPrimary, marginBottom: 18 }}>
+                    {PAGE_TITLES[page()]}
+                  </Text>
+                </If>
                 {page() === "general" ? <GeneralPage /> : page() === "reading" ? <ReadingPage /> : <ChannelsPage scrollRefBox={scrollRefBox} />}
               </View>
             </View>

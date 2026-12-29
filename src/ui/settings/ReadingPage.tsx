@@ -2,6 +2,7 @@ import { Clipboard, Picker, Text, View, signal } from "nsh";
 import { patchSettings, settings } from "../../settings";
 import { records, retained, saveRecords } from "../../core/history";
 import { FLUENT_FONT, FluentButton, FluentCard, FluentTextBox, IconImage, colors, radii } from "../common";
+import { isMac } from "../platform";
 import { SettingsGroup, GroupLabel, ToggleCard } from "./Rows";
 import { Choice } from "./GeneralPage";
 
@@ -34,9 +35,10 @@ export function ReadingPage() {
       <GroupLabel first text="阅读外观" />
       <SettingsGroup>
         <Choice
+          first
           icon="dark-theme"
           label="应用主题"
-          description="切换浅色、深色或跟随 Windows 系统外观"
+          description={isMac() ? "切换浅色、深色或跟随 macOS 系统外观" : "切换浅色、深色或跟随 Windows 系统外观"}
           items={[
             ["system", "跟随系统"],
             ["light", "浅色"],
@@ -65,6 +67,7 @@ export function ReadingPage() {
       <GroupLabel text="翻译历史" />
       <SettingsGroup>
         <ToggleCard
+          first
           icon="history"
           title="保留历史"
           description="本机加密保存最近 500 条记录，关闭后可在历史页清空已有记录"
@@ -85,7 +88,7 @@ export function ReadingPage() {
       </SettingsGroup>
 
       <GroupLabel text="AI 定制" />
-      <SettingsGroup>
+      <SettingsGroup ungroupedOnMac>
         <FluentCard>
           <View style={{ padding: 16 }}>
             <View class="flex-row items-center" style={{ marginBottom: 12 }}>

@@ -4,6 +4,7 @@ import { type ChannelEntry } from "../../engine";
 import { settings, patchSettings } from "../../settings";
 import { speak, stopAll, playback } from "../../tts";
 import {
+  AnimatedChevron,
   ExpanderChevron,
   FluentButton,
   FluentSpinner,
@@ -16,6 +17,7 @@ import {
   radii,
   FLUENT_FONT,
 } from "../common";
+import { isMac } from "../platform";
 import { providerWebsite, ProviderIcon } from "../providerIcons";
 import { handle, inputText, run } from "../../core/session";
 
@@ -118,14 +120,16 @@ export function ChannelRow(props: { entry: () => ChannelEntry; index?: () => num
   let contentH = 0;
   let generation = 0;
   const fastOutSlowIn = Easing.bezier(0, 0, 0, 1);
+  const macMotion = isMac();
+  const appleEase = Easing.bezier(0.22, 1, 0.36, 1);
   const collapseSpline = Easing.bezier(1, 1, 0, 1);
   const expand = () => {
     generation += 1;
-    slideY.set(-contentH);
+    slideY.set(macMotion ? -Math.min(contentH, 16) : -contentH);
     clipH.set(-1);
     expanded.set(true);
     setTimeout(() => {
-      slideY.timing(0, { duration: 333, easing: fastOutSlowIn });
+      slideY.timing(0, { duration: macMotion ? 180 : 333, easing: macMotion ? appleEase : fastOutSlowIn });
     }, 0);
   };
   const collapse = () => {
@@ -133,14 +137,17 @@ export function ChannelRow(props: { entry: () => ChannelEntry; index?: () => num
     const ticket = generation;
     clipH.set(contentH);
     setTimeout(() => {
-      slideY.timing(contentH, { duration: 167, easing: collapseSpline });
+      slideY.timing(macMotion ? -Math.min(contentH, 16) : contentH, {
+        duration: macMotion ? 140 : 167,
+        easing: macMotion ? appleEase : collapseSpline,
+      });
     }, 0);
     expanded.set(false);
     setTimeout(() => {
       if (ticket !== generation) return;
       clipH.set(0);
       slideY.set(0);
-    }, 200);
+    }, macMotion ? 150 : 200);
   };
   const toggleExpanded = () => {
     const id = entry().id;
@@ -161,6 +168,171 @@ export function ChannelRow(props: { entry: () => ChannelEntry; index?: () => num
   });
 
   const isError = () => entry().status === "error";
+  const mac = isMac();
+
+  if (mac) {
+    // Native macOS DisclosureGroup card: single continuous rounded surface (no WinUI
+    // two-tone drawer split), leading `›`/`⌄` disclosure indicator next to the title,
+    // no trailing WinUI divider bar or chevron box, and a 0.5pt inset separator when open.
+    return (
+      <View
+        class="@container"
+        style={{
+          borderRadius: 12,
+          borderCurve: "continuous",
+          borderWidth: 0.5,
+          borderColor: colors.cardStroke,
+          borderTopColor: colors.controlElevationTop,
+          backgroundColor: colors.cardFill,
+          overflow: "hidden",
+          marginBottom: settings().compact ? 6 : 8,
+        }}
+      >
+        <View class="flex-row items-center" style={{ minHeight: settings().compact ? 34 : 38, paddingRight: 8 }}>
+          <View
+            role="button"
+            accessibilityLabel={`${entry().name}译文`}
+            accessibilityState={{ expanded: expanded() }}
+            class="flex-row items-center"
+            style={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: settings().compact ? 34 : 38,
+              paddingLeft: 10,
+              paddingRight: 8,
+              transitionProperty: "colors",
+              transitionDuration: "83ms",
+            }}
+            hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
+            activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
+            onMouseEnter={() => hovered.set(true)}
+            onMouseLeave={() => {
+              hovered.set(false);
+              pressed.set(false);
+            }}
+            onPressDown={() => pressed.set(true)}
+            onPressUp={() => pressed.set(false)}
+            onPress={toggleExpanded}
+          >
+            <View class="items-center justify-center" style={{ width: 16, height: 16, marginRight: 6 }}>
+              <AnimatedChevron up={() => expanded()} size={11} color={colors.textTertiary} />
+            </View>
+            <ProviderIcon size={16} explicit={() => instance()?.icon} website={iconWebsite()} name={() => entry().name} />
+            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, fontWeight: "600", color: colors.textPrimary, marginLeft: 7, flexShrink: 1, numberOfLines: 1 }}>
+              {entry().name}
+            </Text>
+            <If when={entry().status === "loading" || entry().status === "streaming"}>
+              <View style={{ marginLeft: 8, width: 13, height: 13 }}>
+                <FluentSpinner size={13} />
+              </View>
+            </If>
+            <If when={!expanded() && isError()}>
+              <View class="@max-[400px]:hidden flex-row items-center" style={{ marginLeft: 8, gap: 5, flexShrink: 1 }}>
+                <IconImage name="error-circle" size={12} color={colors.systemError} />
+                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.systemError, flexShrink: 1, numberOfLines: 1 }}>
+                  {friendlyErrorSummary(entry().error)}
+                </Text>
+              </View>
+            </If>
+            <View class="flex-1" />
+            <If when={settings().showTiming && !isError() && entry().elapsed !== undefined}>
+              <Text class="@max-[400px]:hidden" style={{ fontFamily: FLUENT_FONT, color: colors.textTertiary, fontSize: 11, marginRight: 4 }}>
+                {entry().cached ? "缓存" : entry().elapsed + " ms"}
+              </Text>
+            </If>
+          </View>
+          <If
+            when={entry().status === "done"}
+            else={
+              <If when={entry().id !== "original"}>
+                <FluentButton
+                  small
+                  label={busy() ? "停止" : entry().status === "idle" ? "加载" : "重试"}
+                  accessibilityLabel={entry().name + "，" + (busy() ? "停止翻译" : entry().status === "idle" ? "加载" : "重试")}
+                  onPress={() => (busy() ? handle()?.cancel(entry().id) : retry())}
+                />
+              </If>
+            }
+          >
+            <View class="flex-row items-center" style={{ gap: 2 }}>
+              <SpeakerButton small label="朗读译文" channel={entry().name} text={() => entry().text} tag={() => handle()?.target() ?? "en"} />
+              <If when={entry().id !== "original"}>
+                <IconButton
+                  name="refresh-ccw"
+                  size={14}
+                  box={26}
+                  color={colors.textSecondary}
+                  accessibilityLabel={entry().name + "，重新翻译"}
+                  tooltip="重新翻译"
+                  onPress={retry}
+                />
+              </If>
+              <CopyAction name={entry().name} text={() => entry().text} shortcutIndex={props.index} />
+              <WinUISelect
+                triggerIcon="more"
+                accessibilityLabel={entry().name + "，更多操作"}
+                value={() => ""}
+                items={[
+                  { value: "both", title: "复制双语" },
+                  { value: "source", title: "复制原文" },
+                ]}
+                onChange={(v) => void Clipboard.writeText(v === "both" ? bilingual() : inputText())}
+              />
+            </View>
+          </If>
+        </View>
+        {/* DisclosureGroup body: shared surface + 0.5pt inset hairline */}
+        <View style={{ height: clipH() < 0 ? undefined : clipH() === 0 ? 0 : clipH(), overflow: "hidden" }}>
+          <View
+            onLayout={(event: any) => {
+              const height = event?.bounds?.size?.height;
+              if (height) contentH = height;
+            }}
+            style={{ transform: [{ translateY: slideY }] }}
+          >
+            <View style={{ height: 0.5, marginHorizontal: 12, backgroundColor: colors.expanderDivider }} />
+            <View
+              style={{
+                paddingLeft: 14,
+                paddingRight: 14,
+                paddingTop: settings().compact ? 8 : 10,
+                paddingBottom: settings().compact ? 10 : 12,
+              }}
+            >
+              <If
+                when={isError()}
+                else={
+                  <View>
+                    <AlignedText entry={entry} />
+                    <If when={Boolean(entry().romanization)}>
+                      <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12.5, color: colors.textSecondary, lineHeight: 18, marginTop: 8, userSelect: "text" }}>
+                        {entry().romanization ?? ""}
+                      </Text>
+                    </If>
+                    <If when={Boolean(entry().sourceRomanization)}>
+                      <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textTertiary, lineHeight: 17, marginTop: 4, userSelect: "text" }}>
+                        {`原文读音 ${entry().sourceRomanization ?? ""}`}
+                      </Text>
+                    </If>
+                  </View>
+                }
+              >
+                <View class="flex-row items-center justify-between" style={{ gap: 10 }}>
+                  <View class="flex-row items-center flex-1" style={{ gap: 8, minWidth: 0 }}>
+                    <IconImage name="error-circle" size={15} color={colors.systemError} />
+                    <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12.5, color: colors.systemError, lineHeight: 18, userSelect: "text", flexShrink: 1 }}>
+                      {entry().error ?? "翻译失败"}
+                    </Text>
+                  </View>
+                  <FluentButton small label="重试" onPress={retry} />
+                </View>
+              </If>
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View

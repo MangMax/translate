@@ -22,14 +22,17 @@ import { TranslatePanel } from "./TranslatePanel";
 import { COLOR_TRANSITION, FLUENT_FONT, FluentButton, IconButton, IconImage, accentColors, colors, fluentTooltip, radii } from "./common";
 import { formatShortcut, isMac, macGlassStyle, macWindowBackdrop } from "./platform";
 
-/** Animated pin toggle button: smoothly rotates the 45°-tilted pin
- * counter-clockwise (-45°) into an upright vertical pinned posture and back.
- * Both Fluent `pin` and SF Symbol `pin` are drawn tilted +45° at rest. */
+/** Animated pin toggle button: smoothly rotates between tilted (unpinned)
+ * and upright vertical (pinned). Windows' Fluent `pin` is drawn 45° tilted
+ * at rest (0° → -45°), whereas macOS AppKit's SF Symbol `pin` renders
+ * upright vertical at 0° (45° unpinned → 0° pinned). */
 function PinButton(props: { pinned: () => boolean; onPress: () => void }) {
-  const rotation = createAnimatedValue(props.pinned() ? -45 : 0);
+  const mac = isMac();
+  const angle = () => (mac ? (props.pinned() ? 0 : 45) : (props.pinned() ? -45 : 0));
+  const rotation = createAnimatedValue(angle());
   let initialized = false;
   effect(() => {
-    const target = props.pinned() ? -45 : 0;
+    const target = angle();
     if (!initialized) {
       initialized = true;
       rotation.set(target);

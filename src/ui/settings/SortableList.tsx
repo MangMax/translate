@@ -63,7 +63,7 @@ const removalGhosts = signal<RemovalGhost[]>([]);
  * delete button lives inside the expander, far below it in the tree. */
 let beginChannelRemoval: (id: string) => void = (id) => removeProvider(id);
 
-export function SortableChannelList(props: { scrollRefBox: { current: any; offsetY?: number } }) {
+export function SortableChannelList(props: { scrollRefBox: { current: any; offsetY?: number }; onInspect?: (id: string) => void }) {
   const items = () => settings().providers;
   const dragId = signal<string | null>(null);
   const refs: Record<string, any> = {};
@@ -403,6 +403,8 @@ export function SortableChannelList(props: { scrollRefBox: { current: any; offse
             {(instance: () => ProviderInstance) => (
               <DraggableChannelRow
                 instance={instance}
+                first={() => items()[0]?.id === instance().id}
+                onInspect={props.onInspect}
                 anim={animOf(instance().id)}
                 dragging={() => dragId() === instance().id}
                 registerRef={(ref: any) => {
@@ -452,6 +454,8 @@ export function SortableChannelList(props: { scrollRefBox: { current: any; offse
  * not of the row's content. */
 function DraggableChannelRow(props: {
   instance: () => ProviderInstance;
+  first?: () => boolean;
+  onInspect?: (id: string) => void;
   anim: { translateY: any; lift: any };
   dragging: () => boolean;
   registerRef: (ref: any) => void;
@@ -530,6 +534,9 @@ function DraggableChannelRow(props: {
       <ProviderExpander
         remove={beginChannelRemoval}
         item={props.instance}
+        first={props.first}
+        dragging={props.dragging}
+        onInspect={props.onInspect}
         armDrag={props.armDrag}
         isPressSuppressed={props.isPressSuppressed}
       />

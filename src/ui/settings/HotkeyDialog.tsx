@@ -452,8 +452,55 @@ function ShortcutControlView(props: { hotkey: HotkeyId; label: string }) {
   );
 }
 
-export function HotkeyCard(props: { hotkey: HotkeyId; label: string; description: string; icon?: string }) {
+export function HotkeyCard(props: { hotkey: HotkeyId; label: string; description: string; icon?: string; first?: boolean }) {
   const conflict = () => hotkeyErrors()[props.label];
+  if (isMac()) {
+    return (
+      <View class="w-full">
+        {!props.first ? (
+          <View
+            style={{
+              height: 0.5,
+              marginLeft: props.icon ? 54 : 14,
+              marginRight: 14,
+              backgroundColor: colors.expanderDivider,
+            }}
+          />
+        ) : null}
+        <View style={{ paddingHorizontal: 14, paddingVertical: 11, minHeight: 52 }}>
+          <View class="flex-row items-center">
+            {props.icon ? (
+              <View
+                class="items-center justify-center"
+                style={{
+                  width: 28,
+                  height: 28,
+                  marginRight: 12,
+                  borderRadius: 7,
+                  borderCurve: "continuous",
+                  backgroundColor: colors.subtleFillSecondary,
+                  borderWidth: 0.5,
+                  borderColor: colors.controlStroke,
+                }}
+              >
+                <IconImage name={props.icon} size={15} color={colors.textPrimary} />
+              </View>
+            ) : null}
+            <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, paddingRight: 16 }}>
+              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13.5, color: colors.textPrimary, lineHeight: 19 }}>{props.label}</Text>
+              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 11.5, color: colors.textSecondary, marginTop: 2, lineHeight: 16 }}>{props.description}</Text>
+            </View>
+            <ShortcutControlView hotkey={props.hotkey} label={props.label} />
+          </View>
+          {conflict() ? (
+            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.systemCaution, marginTop: 6 }}>
+              {`“${conflict()}”注册失败：被其他应用占用，请换一个组合`}
+            </Text>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
   return (
     <FluentCard>
       <View style={{ paddingHorizontal: 16, paddingVertical: 14, minHeight: 66 }}>
