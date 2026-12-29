@@ -2,7 +2,7 @@
 // Lingva 是 Google 翻译的开源前端，接口免费、无需密钥。
 // 安装：设置 → 翻译渠道 → 添加渠道 → 安装插件 → 选择本文件。
 //
-// 插件契约（译光 .ygtplugin.js）：
+// 插件契约（翻译 .plugin.js）：
 //   export const manifest —— 必填。kind（小写字母/数字/中划线，全局唯一）、
 //     kindName（显示名）、hint、website（自动取官网图标）、type（web/keyed）、
 //     worksKeyless、fields（配置项数组）、recipe（请求配方）。

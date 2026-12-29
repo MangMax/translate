@@ -216,7 +216,7 @@ pub fn list_plugins_impl(dir: &str) -> String {
     let mut names: Vec<String> = entries
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.file_name().to_string_lossy().to_string())
-        .filter(|name| name.ends_with(".ygtplugin.js"))
+        .filter(|name| name.ends_with(".plugin.js"))
         .collect();
     names.sort();
     for name in names {

@@ -1,6 +1,6 @@
-# 译光翻译插件开发指南
+# 翻译插件开发指南
 
-译光的翻译渠道是插件。内置渠道随应用提供；`.ygtplugin.js` 插件包是你自己的渠道——一个 ES module 文件，声明式配方描述请求，可选钩子做数据变换。安装：设置 → 翻译渠道 → 添加渠道 → 安装插件。
+翻译的渠道系统基于插件机制。内置渠道随应用提供；`.plugin.js` 插件包是你自己的渠道——一个 ES module 文件，声明式配方描述请求，可选钩子做数据变换。安装：设置 → 翻译渠道 → 添加渠道 → 安装插件。
 
 ## 安全模型
 
@@ -66,7 +66,7 @@ export function transformResponse(input) {
 - 钩子必须是**同步**函数——沙箱里没有 Promise 事件循环等待你
 - 译文的空白会被 trim；多行译文原样保留
 - 插件更新即重新安装同名 kind 的文件；卸载在渠道展开面板底部
-- 调试：`%APPDATA%\com.yiguang.app\plugins\scan-report.json` 记录每次启动扫描的结果
+- 调试：`%APPDATA%\com.translate.app\plugins\scan-report.json` 记录每次启动扫描的结果
 
 ## 示例
 

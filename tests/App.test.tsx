@@ -1,16 +1,16 @@
 // Smoke test: the app mounts, its windows and panel structure come up.
 import { expect, open, test } from "nsh/test";
-import { validateHotkey } from "./src/ui/SettingsContent";
+import { validateHotkey } from "../src/ui/SettingsContent";
 
 test("the app mounts with its translation window", async () => {
-  const app = await open("./App.tsx");
+  const app = await open("../App.tsx");
   const texts = app.texts();
   expect(texts).toContain("输入或粘贴文本即译");
   expect(texts).toContain("自动检测");
 });
 
 test("the narrow translation panel keeps source tools clear of the language pair", async () => {
-  const app = await open("./App.tsx", { width: 360, height: 320 });
+  const app = await open("../App.tsx", { width: 360, height: 320 });
   await app.type("label:要翻译的文本", "checkout");
   const source = app.layout("label:选择源语言")!;
   const swap = app.layout("label:交换语言")!;
@@ -41,7 +41,7 @@ test("hotkey validation accepts and rejects the right shapes", () => {
 });
 
 test("the settings gear opens the settings window", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900 });
+  const app = await open("../App.tsx", { width: 1280, height: 900 });
   await app.press("label:设置");
   // The press opens the settings window in the app's own engine: what the
   // test can observe is the settings UI joining the accessibility tree.
@@ -51,7 +51,7 @@ test("the settings gear opens the settings window", async () => {
 });
 
 test("settings navigation switches pages reactively", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900 });
+  const app = await open("../App.tsx", { width: 1280, height: 900 });
   await app.press("label:设置");
   await app.press("label:翻译渠道");
   expect(app.texts()).toContain("Google 翻译");
@@ -64,7 +64,7 @@ test("settings navigation switches pages reactively", async () => {
 });
 
 test("the add-channel picker offers AI configuration or plugin install", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900 });
+  const app = await open("../App.tsx", { width: 1280, height: 900 });
   await app.press("label:设置");
   await app.press("label:翻译渠道");
   await app.press("label:添加渠道");
@@ -83,7 +83,7 @@ test("the add-channel picker offers AI configuration or plugin install", async (
 });
 
 test("the channels page renders one flat priority list", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900 });
+  const app = await open("../App.tsx", { width: 1280, height: 900 });
   await app.press("label:设置");
   await app.press("label:翻译渠道");
   const texts = app.texts();
@@ -99,7 +99,7 @@ test("the channels page renders one flat priority list", async () => {
 });
 
 test("typing into an expanded channel field keeps the input focused", async () => {
-  const app = await open("./App.tsx", { width: 1280, height: 900 });
+  const app = await open("../App.tsx", { width: 1280, height: 900 });
   await app.press("label:设置");
   await app.press("label:翻译渠道");
   await app.press("label:OpenAI 兼容设置");

@@ -1,19 +1,19 @@
-import { capture } from "./src/state";
-import { finishCapture } from "./src/flows";
-import { clearDraft, handle, inputText, schedule, seedDraft, toTag } from "./src/core/session";
-import { loadSettings } from "./src/settings";
+import { capture } from "../src/state";
+import { finishCapture } from "../src/flows";
+import { clearDraft, handle, inputText, schedule, seedDraft, toTag } from "../src/core/session";
+import { loadSettings } from "../src/settings";
 import { expect, open, test } from "nsh/test";
-import { buildPrompt } from "./src/providers/ai";
-import { DEFAULT_SETTINGS,saveSettings } from "./src/settings";
-import { retained, type RecordItem } from "./src/core/history";
-import { isLoopback,channelFetch,restrictNetwork } from "./src/core/network";
-import { mergeLines } from "./src/core/images";
-import { markdownLines } from "./src/ui/translate/ReadingText";
-import { orderedProviders } from "./src/providers";
-import { inspectPlugin } from "./src/plugins/runtime";
+import { buildPrompt } from "../src/providers/ai";
+import { DEFAULT_SETTINGS,saveSettings } from "../src/settings";
+import { retained, type RecordItem } from "../src/core/history";
+import { isLoopback,channelFetch,restrictNetwork } from "../src/core/network";
+import { mergeLines } from "../src/core/images";
+import { markdownLines } from "../src/ui/translate/ReadingText";
+import { orderedProviders } from "../src/providers";
+import { inspectPlugin } from "../src/plugins/runtime";
 
 test("history opens and returns to draft",async()=>{
-  const app=await open("./App.tsx");
+  const app=await open("../App.tsx");
   await app.type("label:要翻译的文本","Alpha");
   await app.press("label:翻译历史");
   expect(app.texts()).toContain("没有匹配的记录");
@@ -21,7 +21,7 @@ test("history opens and returns to draft",async()=>{
   expect(app.value("label:要翻译的文本")).toBe("Alpha");
 });
 test("reading preferences are reachable",async()=>{
-  const app=await open("./App.tsx",{width:1280,height:900});
+  const app=await open("../App.tsx",{width:1280,height:900});
   await app.press("label:设置");
   expect(app.texts()).toContain("截图取词");
   expect(app.texts()).toContain("纯本地模式");
@@ -35,7 +35,8 @@ test("expired unstarred records are removed",()=>{
   expect(retained(rows,1,200000000).length).toBe(2);
 });
 test("glossary is scoped to the input and actions replace the default instruction",()=>{
-  const r=buildPrompt(DEFAULT_SETTINGS.providers[7],{action:"technical",text:"API $& Hello",from:"en",to:"zh-Hans",glossary:"API\nunused=秘密"});
+  const openai=DEFAULT_SETTINGS.providers.find(p=>p.kind==="openai")!;
+  const r=buildPrompt(openai,{action:"technical",text:"API $& Hello",from:"en",to:"zh-Hans",glossary:"API\nunused=秘密"});
   expect(r.system.includes("API → API")).toBe(true);
   expect(r.system.includes("秘密")).toBe(false);
   expect(r.user).toBe("API $& Hello");
@@ -81,7 +82,7 @@ test("cancelled screenshot drops the capture without starting OCR",async()=>{
 });
 
 test("clearing the panel cancels a pending translation",async()=>{
-  const app=await open("./App.tsx");
+  const app=await open("../App.tsx");
   await app.type("label:要翻译的文本","old");
   await app.press("label:清空");
   await new Promise(resolve=>setTimeout(resolve,440));

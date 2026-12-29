@@ -2,21 +2,19 @@ use super::*;
 
 #[cfg(windows)]
 pub(super) fn trim_memory_impl() -> Result<String, String> {
-    #[cfg(windows)]
-    {
-        use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
-        use windows::Win32::System::Threading::GetCurrentProcess;
-        // SAFETY: both are plain calls on this process's own pseudohandle.
-        let ok = unsafe { EmptyWorkingSet(GetCurrentProcess()) };
-        if ok.is_err() {
-            return Err("EmptyWorkingSet failed".to_string());
-        }
-        return Ok(json!({"trimmed": true}).to_string());
+    use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    // SAFETY: both are plain calls on this process's own pseudohandle.
+    let ok = unsafe { EmptyWorkingSet(GetCurrentProcess()) };
+    if ok.is_err() {
+        return Err("EmptyWorkingSet failed".to_string());
     }
-    #[cfg(not(windows))]
-    {
-        Ok(json!({"trimmed": false, "reason": "unsupported platform"}).to_string())
-    }
+    Ok(json!({"trimmed": true}).to_string())
+}
+
+#[cfg(not(windows))]
+pub(super) fn trim_memory_impl() -> Result<String, String> {
+    Ok(json!({"trimmed": false, "reason": "unsupported platform"}).to_string())
 }
 
 #[cfg(windows)]
@@ -32,25 +30,27 @@ pub(super) fn force_foreground_impl(wanted: &str) -> Result<String, String> {
     let pid = std::process::id();
 
     unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let context = &mut *(lparam.0 as *mut (u32, HWND, *const u16, usize));
-        let mut window_pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
-        if window_pid != context.0 || !IsWindowVisible(hwnd).as_bool() {
-            return BOOL(1);
+        unsafe {
+            let context = &mut *(lparam.0 as *mut (u32, HWND, *const u16, usize));
+            let mut window_pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
+            if window_pid != context.0 || !IsWindowVisible(hwnd).as_bool() {
+                return BOOL(1);
+            }
+            let wanted = std::slice::from_raw_parts(context.2, context.3);
+            let wanted = String::from_utf16_lossy(wanted);
+            let mut title = [0u16; 64];
+            let len = GetWindowTextW(hwnd, &mut title);
+            let title = String::from_utf16_lossy(&title[..len as usize]);
+            // Exact title match: "翻译" picks the panel, "翻译 · 截图" the
+            // capture overlay — the shells are deliberately titled apart so
+            // this lookup is never ambiguous.
+            if title == wanted {
+                context.1 = hwnd;
+                return BOOL(0);
+            }
+            BOOL(1)
         }
-        let wanted = std::slice::from_raw_parts(context.2, context.3);
-        let wanted = String::from_utf16_lossy(wanted);
-        let mut title = [0u16; 64];
-        let len = GetWindowTextW(hwnd, &mut title);
-        let title = String::from_utf16_lossy(&title[..len as usize]);
-        // Exact title match: "翻译" picks the panel, "翻译 · 截图" the
-        // capture overlay — the shells are deliberately titled apart so
-        // this lookup is never ambiguous.
-        if title == wanted {
-            context.1 = hwnd;
-            return BOOL(0);
-        }
-        BOOL(1)
     }
 
     let wanted_wide: Vec<u16> = wanted.encode_utf16().collect();
@@ -101,23 +101,25 @@ pub(super) fn exclude_from_capture_impl(apply: bool) -> Result<String, String> {
     let affinity = if apply { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
     unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
         use windows::Win32::UI::WindowsAndMessaging::WINDOW_DISPLAY_AFFINITY;
-        let context = &mut *(lparam.0 as *mut (u32, u32, WINDOW_DISPLAY_AFFINITY));
-        let mut window_pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
-        // No visibility filter: the clear pass must reach hidden shells
-        // too, or a window hidden while excluded would reappear still
-        // invisible to every capture tool on the machine.
-        if window_pid != context.0 {
-            return BOOL(1);
+        unsafe {
+            let context = &mut *(lparam.0 as *mut (u32, u32, WINDOW_DISPLAY_AFFINITY));
+            let mut window_pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
+            // No visibility filter: the clear pass must reach hidden shells
+            // too, or a window hidden while excluded would reappear still
+            // invisible to every capture tool on the machine.
+            if window_pid != context.0 {
+                return BOOL(1);
+            }
+            // WDA_EXCLUDEFROMCAPTURE, not WDA_MONITOR: MONITOR blacks the
+            // window out (the very rectangle this exists to kill), while
+            // EXCLUDE drops it from the capture entirely — the compositor
+            // renders the desktop underneath as if the window were not there.
+            if SetWindowDisplayAffinity(hwnd, context.2).is_ok() {
+                context.1 += 1;
+            }
+            BOOL(1)
         }
-        // WDA_EXCLUDEFROMCAPTURE, not WDA_MONITOR: MONITOR blacks the
-        // window out (the very rectangle this exists to kill), while
-        // EXCLUDE drops it from the capture entirely — the compositor
-        // renders the desktop underneath as if the window were not there.
-        if SetWindowDisplayAffinity(hwnd, context.2).is_ok() {
-            context.1 += 1;
-        }
-        BOOL(1)
     }
 
     let mut context: (u32, u32, windows::Win32::UI::WindowsAndMessaging::WINDOW_DISPLAY_AFFINITY) = (pid, 0, affinity);
@@ -155,61 +157,63 @@ pub(super) fn suppress_zombie_shells_impl(mark: &str) -> Result<String, String> 
     }
 
     unsafe extern "system" fn enum_callback(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let scan = &mut *(lparam.0 as *mut Scan);
-        let mut window_pid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
-        if window_pid != scan.pid {
-            return BOOL(1);
-        }
-        let mut class_buf = [0u16; 64];
-        let class_len = GetClassNameW(hwnd, &mut class_buf) as usize;
-        let class_name = String::from_utf16_lossy(&class_buf[..class_len]);
-        if class_name != "NshWindow" {
-            return BOOL(1);
-        }
-        let mut title_buf = [0u16; 128];
-        let title_len = GetWindowTextW(hwnd, &mut title_buf) as usize;
-        let title = String::from_utf16_lossy(&title_buf[..title_len]);
-        let mark = String::from_utf16_lossy(std::slice::from_raw_parts(scan.mark_ptr, scan.mark_len));
-        if title == mark {
-            scan.marked_seen += 1;
-            return BOOL(1);
-        }
-        // Any OTHER shell of this process still carrying the app's plain
-        // name is the implicit zombie: the declared windows all have their
-        // own distinct titles (翻译 · 设置, 翻译 · 截图) or were just
-        // retitled to the mark, and the dropdown surface is frameless.
-        if title != "翻译" {
-            return BOOL(1);
-        }
-        if !scan.suppress {
-            // Dry-run pass: probing for the mark only. Mutating windows
-            // before the mark is confirmed hides the REAL panel (the title
-            // retitle can reach the HWND after this scan does — measured),
-            // which bricks the app's core surface.
-            return BOOL(1);
-        }
-        let _ = ShowWindow(hwnd, SW_HIDE);
-        // Park it in the minimized-window corner at 1x1: if anything ever
-        // re-shows it (the intermittency this whole dance exists for), the
-        // user sees nothing on screen no matter what.
-        let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), -32000, -32000, 1, 1, SWP_NOZORDER | SWP_NOACTIVATE);
-        // Defang it completely: an empty title keeps it out of every
-        // title-based lookup (our own force-foreground scan included), and
-        // the toolwindow style removes it from the Alt+Tab switcher and
-        // the taskbar even if something re-shows it — measured, a force-
-        // shown parked zombie still appeared in the switcher without this.
         use windows::Win32::UI::WindowsAndMessaging::{
             SetWindowLongPtrW, SetWindowTextW, GetWindowLongPtrW, GWL_EXSTYLE,
         };
         use windows::core::PCWSTR;
-        let empty: Vec<u16> = vec![0];
-        let _ = SetWindowTextW(hwnd, PCWSTR(empty.as_ptr()));
-        let exstyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exstyle | 0x80); // WS_EX_TOOLWINDOW
-        scan.suppressed += 1;
-        scan.hwnds.push(hwnd.0 as isize);
-        BOOL(1)
+        unsafe {
+            let scan = &mut *(lparam.0 as *mut Scan);
+            let mut window_pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut window_pid));
+            if window_pid != scan.pid {
+                return BOOL(1);
+            }
+            let mut class_buf = [0u16; 64];
+            let class_len = GetClassNameW(hwnd, &mut class_buf) as usize;
+            let class_name = String::from_utf16_lossy(&class_buf[..class_len]);
+            if class_name != "NshWindow" {
+                return BOOL(1);
+            }
+            let mut title_buf = [0u16; 128];
+            let title_len = GetWindowTextW(hwnd, &mut title_buf) as usize;
+            let title = String::from_utf16_lossy(&title_buf[..title_len]);
+            let mark = String::from_utf16_lossy(std::slice::from_raw_parts(scan.mark_ptr, scan.mark_len));
+            if title == mark {
+                scan.marked_seen += 1;
+                return BOOL(1);
+            }
+            // Any OTHER shell of this process still carrying the app's plain
+            // name is the implicit zombie: the declared windows all have their
+            // own distinct titles (翻译 · 设置, 翻译 · 截图) or were just
+            // retitled to the mark, and the dropdown surface is frameless.
+            if title != "翻译" {
+                return BOOL(1);
+            }
+            if !scan.suppress {
+                // Dry-run pass: probing for the mark only. Mutating windows
+                // before the mark is confirmed hides the REAL panel (the title
+                // retitle can reach the HWND after this scan does — measured),
+                // which bricks the app's core surface.
+                return BOOL(1);
+            }
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            // Park it in the minimized-window corner at 1x1: if anything ever
+            // re-shows it (the intermittency this whole dance exists for), the
+            // user sees nothing on screen no matter what.
+            let _ = SetWindowPos(hwnd, Some(HWND_BOTTOM), -32000, -32000, 1, 1, SWP_NOZORDER | SWP_NOACTIVATE);
+            // Defang it completely: an empty title keeps it out of every
+            // title-based lookup (our own force-foreground scan included), and
+            // the toolwindow style removes it from the Alt+Tab switcher and
+            // the taskbar even if something re-shows it — measured, a force-
+            // shown parked zombie still appeared in the switcher without this.
+            let empty: Vec<u16> = vec![0];
+            let _ = SetWindowTextW(hwnd, PCWSTR(empty.as_ptr()));
+            let exstyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, exstyle | 0x80); // WS_EX_TOOLWINDOW
+            scan.suppressed += 1;
+            scan.hwnds.push(hwnd.0 as isize);
+            BOOL(1)
+        }
     }
 
     let mut scan = Scan {

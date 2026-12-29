@@ -2,36 +2,25 @@ import { ModelBadges } from "../ModelBadges";
 import { catalogFor } from "../../providers/models";
 import { instanceProvider } from "../../providers";
 import { requestOnce } from "../../core/scheduler";
-import { Easing, Text, View, signal } from "nsh";
-import { createAnimatedValue, effect } from "nsh";
-import { fetchModelList, inferCapabilities, type ModelInfo } from "../../providers/ai";
+import { Easing, Text, View, createAnimatedValue, signal } from "nsh";
+import { fetchModelList, inferCapabilities } from "../../providers/ai";
 import { pluginSchemaOf, schemaOf } from "../../providers/catalog";
 import { uninstallPlugin } from "../../plugins/runtime";
 import { moveProvider, patchProvider, patchProviderField, setProviderEnabled, settings, type ProviderInstance } from "../../settings";
-import { ExpanderChevron, FLUENT_FONT, FluentButton, FluentToggle, WinUISelect, colors, motionTokens, radii } from "../common";
-import { icon } from "../icons";
+import { ExpanderChevron, FLUENT_FONT, FluentButton, FluentTextBox, FluentToggle, IconImage, WinUISelect, colors, motionTokens, radii } from "../common";
 import { providerWebsite, ProviderIcon, invalidateProviderIcon, pickIconFile } from "../providerIcons";
-import { TextBox } from "./Rows";
 // ---------- 渠道 ----------
-
-// The expander row divider, pixel-measured on the real PowerToys settings:
-// every hairline — the one under the header and the ones between rows alike —
-// is the single CardStroke composite at black alpha ~0.32 over the content
-// fill. XAML's literal #19000000 renders nearly invisible in a straight
-// alpha composite because the real control solidifies its transparent
-// strokes over the opaque window surface.
-const EXPANDER_DIVIDER = "rgba(0,0,0,0.32)";
 
 function fieldRow(label: string, value: () => string, onChange: (value: string) => void, placeholder?: string, masked?: boolean, multiline?: boolean) {
   return (
-    // Toolkit SettingsExpanderItemPadding 58,8,44,8 with MinHeight 52; the
-    // hairline divides the rows.
+    // Aligned cleanly with the header title anchor (10 + 16 + 6 + 20 + 14 = 66px)
+    // and generous 320px input width for full API base URLs and keys.
     <View
       class="flex-row items-center justify-between"
-      style={{ paddingLeft: 58, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: EXPANDER_DIVIDER }}
+      style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
     >
-      <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginRight: 12 }}>{label}</Text>
-      <TextBox width={230} masked={masked} multiline={multiline} height={multiline ? 56 : undefined} placeholder={placeholder} value={value} onChange={onChange} />
+      <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginRight: 16 }}>{label}</Text>
+      <FluentTextBox width={320} masked={masked} multiline={multiline} height={multiline ? 56 : undefined} placeholder={placeholder} value={value} onChange={onChange} />
     </View>
   );
 }
@@ -40,9 +29,9 @@ function captionRow(label: string, caption: () => string) {
   return (
     <View
       class="flex-row items-center justify-between"
-      style={{ paddingLeft: 58, paddingRight: 44, paddingVertical: 8, minHeight: 44, borderTopWidth: 1, borderTopColor: EXPANDER_DIVIDER }}
+      style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 44, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
     >
-      <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginRight: 12 }}>{label}</Text>
+      <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginRight: 16 }}>{label}</Text>
       <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>{caption()}</Text>
     </View>
   );
@@ -81,17 +70,20 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
   const kind = item().kind;
   const schema = schemaOf(kind);
   const isPlugin = Boolean(pluginSchemaOf(kind));
-  const diagnostics = signal("");
+  const diagnostics = signal<{ state: "idle" | "busy" | "ok" | "error"; text: string }>({ state: "idle", text: "" });
   const check = async () => {
-    const provider = instanceProvider({...item(), enabled:true});
-    if (!provider?.ready()) { diagnostics.set("请先填写必要配置"); return; }
+    const provider = instanceProvider({ ...item(), enabled: true });
+    if (!provider?.ready()) {
+      diagnostics.set({ state: "error", text: "请先填写必要配置" });
+      return;
+    }
     const start = Date.now();
-    diagnostics.set("测试中…");
+    diagnostics.set({ state: "busy", text: "测试中…" });
     try {
-      await requestOnce(provider,{text:"Hello",from:"en",to:"zh-Hans"},settings().timeoutSeconds*1000);
-      diagnostics.set("连接成功 · "+(Date.now()-start)+" ms");
+      await requestOnce(provider, { text: "Hello", from: "en", to: "zh-Hans" }, settings().timeoutSeconds * 1000);
+      diagnostics.set({ state: "ok", text: "连接成功 · " + (Date.now() - start) + " ms" });
     } catch (e) {
-      diagnostics.set(String(e).slice(0,120));
+      diagnostics.set({ state: "error", text: String(e).slice(0, 120) });
     }
   };
   const displayName = () => item().name || schema?.kindName || item().kind;
@@ -238,10 +230,10 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
         accessibilityState={{ expanded: expanded() }}
         class="flex-row items-center"
         style={{
-          paddingLeft: 16,
+          paddingLeft: 10,
           paddingRight: 4,
-          paddingVertical: 16,
-          minHeight: 68,
+          paddingVertical: 14,
+          minHeight: 66,
           transitionProperty: "colors",
           transitionDuration: motionTokens.colorDuration,
           transitionTimingFunction: motionTokens.colorEase,
@@ -263,19 +255,18 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
           toggleExpanded();
         }}
       >
-        <View style={{ marginRight: 16 }}>
+        <View class="items-center justify-center" style={{ width: 16, height: 20, marginRight: 6, opacity: headerHovered() ? 0.92 : 0.54 }}>
+          <IconImage name="drag-handle" size={14} color={colors.textSecondary} />
+        </View>
+        <View style={{ marginRight: 14, opacity: item().enabled ? 1 : 0.58 }}>
           <ProviderIcon size={20} explicit={() => item().icon} website={iconWebsite()} name={() => displayName()} />
         </View>
-        <View class="flex-1">
+        <View class="flex-1" style={{ opacity: item().enabled ? 1 : 0.72 }}>
           <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textPrimary }}>{displayName()}</Text>
           <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>{caption()}</Text>
         </View>
-        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary, marginRight: 6 }}>启用</Text>
-        <FluentToggle bare label="启用" value={() => item().enabled} onChange={(value) => setProviderEnabled(item().id, value)} />
-        {/* XAML ExpandCollapseChevronBorder: a 32x32 box whose Margin is
-            0,0,8,0 — the chip's right edge sits 8+4=12px in from the card
-            edge because the header padding right is only 4. */}
-        <View style={{ marginLeft: 20, marginRight: 8 }}>
+        <FluentToggle label="启用" value={() => item().enabled} onChange={(value) => setProviderEnabled(item().id, value)} />
+        <View style={{ marginLeft: 16, marginRight: 8 }}>
           <ExpanderChevron up={() => expanded()} hovered={() => headerHovered()} pressed={() => headerPressed()} />
         </View>
       </View>
@@ -308,7 +299,7 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
           {schema?.type === "ai" ? (
             <View
               class="flex-row items-center justify-between"
-              style={{ paddingLeft: 58, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: EXPANDER_DIVIDER }}
+              style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
             >
               <View class="flex-1" style={{ marginRight: 12 }}>
                 <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary }}>模型列表</Text>
@@ -324,30 +315,33 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
           <If when={schema?.type === "ai" && models().length > 0}>
             <View
               class="flex-row items-center justify-between"
-              style={{ paddingLeft: 58, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: EXPANDER_DIVIDER }}
+              style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
             >
               <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginRight: 12 }}>选择模型</Text>
               <WinUISelect
-                minWidth={230}
+                minWidth={320}
                 popupWidth={490}
                 maxPopupHeight={320}
                 accessibilityLabel="选择模型"
                 triggerValue={() => {
                   const id = item().fields.model || "选择模型";
-                  return id.length > 26 ? id.slice(0,23)+"…" : id;
+                  return id.length > 34 ? id.slice(0, 31) + "…" : id;
                 }}
-                items={models().map((entry) => ({ value: entry.id, title: entry.id, capability:entry }))}
+                items={models().map((entry) => ({ value: entry.id, title: entry.id, capability: entry }))}
                 value={() => item().fields.model ?? ""}
                 onChange={(value) => patchProviderField(item().id, "model", value)}
               />
             </View>
           </If>
-          <If when={schema?.type==="ai" && !!item().fields.model}>
-            <View class="flex-row items-center justify-between" style={{paddingLeft:58,paddingRight:44,minHeight:48}}>
-              <Text style={{fontSize:13,color:colors.textPrimary}}>模型能力</Text>
-              <View class="flex-row items-center" style={{gap:12}}>
-                <ModelBadges info={catalogFor(item()).find(m=>m.id===item().fields.model) ?? inferCapabilities(item().fields.model ?? "")}/>
-                <Text style={{fontSize:12,color:colors.textSecondary}}>{capabilityText()}</Text>
+          <If when={schema?.type === "ai" && !!item().fields.model}>
+            <View
+              class="flex-row items-center justify-between"
+              style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 48, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
+            >
+              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary }}>模型能力</Text>
+              <View class="flex-row items-center" style={{ gap: 12 }}>
+                <ModelBadges info={catalogFor(item()).find((m) => m.id === item().fields.model) ?? inferCapabilities(item().fields.model ?? "")} />
+                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>{capabilityText()}</Text>
               </View>
             </View>
           </If>
@@ -363,7 +357,7 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
           {schema?.type === "ai" ? (
             <View
               class="flex-row items-center justify-between"
-              style={{ paddingLeft: 58, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: EXPANDER_DIVIDER }}
+              style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
             >
               <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary }}>流式输出</Text>
               <FluentToggle label="流式输出" value={() => item().stream !== false} onChange={(value) => patchProvider(item().id, { stream: value })} />
@@ -375,15 +369,39 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
           {schema?.type === "ai"
             ? fieldRow("提示词模板", () => item().promptTemplate ?? "", (value) => patchProvider(item().id, { promptTemplate: value }), "留空使用默认；可用 {text} {targetName} {target} {source}", false, true)
             : null}
-          <View class="flex-row items-center" style={{ paddingLeft:58,paddingRight:44,minHeight:52,gap:10 }}>
-            <FluentButton small label="测试连接" disabled={diagnostics()==="测试中…"} onPress={()=>void check()} />
-            <Text style={{color:colors.textSecondary, fontSize:12, flexShrink:1}}>{diagnostics() || "发送 Hello 测试翻译，可能消耗额度"}</Text>
-          </View>
-          {/* The icon rows: preview with the refresh/upload actions, then
-              the online-link override field. */}
           <View
             class="flex-row items-center justify-between"
-            style={{ paddingLeft: 58, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: EXPANDER_DIVIDER }}
+            style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 52, gap: 12, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
+          >
+            <View class="flex-row items-center flex-1" style={{ gap: 8, minWidth: 0 }}>
+              <If when={diagnostics().state === "ok"}>
+                <IconImage name="check-circle" size={14} color={colors.systemSuccess} />
+              </If>
+              <If when={diagnostics().state === "error"}>
+                <IconImage name="error-circle" size={14} color={colors.systemError} />
+              </If>
+              <Text
+                style={{
+                  fontFamily: FLUENT_FONT,
+                  color:
+                    diagnostics().state === "ok"
+                      ? colors.systemSuccess
+                      : diagnostics().state === "error"
+                        ? colors.systemError
+                        : colors.textSecondary,
+                  fontSize: 12,
+                  flexShrink: 1,
+                }}
+              >
+                {diagnostics().text || "发送 Hello 测试翻译，可能消耗额度"}
+              </Text>
+            </View>
+            <FluentButton small label={diagnostics().state === "busy" ? "测试中…" : "测试连接"} disabled={diagnostics().state === "busy"} onPress={() => void check()} />
+          </View>
+          {/* Icon management rows */}
+          <View
+            class="flex-row items-center justify-between"
+            style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
           >
             <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginRight: 12 }}>图标</Text>
             <View class="flex-row items-center" style={{ gap: 8 }}>
@@ -393,11 +411,10 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
             </View>
           </View>
           {fieldRow("图标链接", () => item().icon ?? "", (value) => patchProvider(item().id, { icon: value }), "图片直链或官网地址，留空自动获取")}
-          {/* Ordering inside the fallback chain; the row reads as disabled
-              context when the instance is not in the chain. */}
+          {/* Ordering controls */}
           <View
             class="flex-row items-center justify-between"
-            style={{ paddingLeft: 58, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: EXPANDER_DIVIDER }}
+            style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
           >
             <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginRight: 12 }}>顺序</Text>
             <View class="flex-row items-center" style={{ gap: 8 }}>
@@ -409,16 +426,23 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
             </View>
           </View>
           {schema?.deletable ? (
-            <View class="flex-row items-center justify-end" style={{ paddingLeft: 58, paddingRight: 44, paddingVertical: 8, borderTopWidth: 1, borderTopColor: EXPANDER_DIVIDER }}>
-              <FluentButton small label="删除此渠道" accessibilityLabel="删除此渠道" onPress={() => {
-                props.remove?.(item().id);
-              }} />
+            <View class="flex-row items-center justify-end" style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}>
+              <FluentButton
+                small
+                destructive
+                icon="trash"
+                label="删除此渠道"
+                accessibilityLabel="删除此渠道"
+                onPress={() => {
+                  props.remove?.(item().id);
+                }}
+              />
             </View>
           ) : null}
           {isPlugin ? (
             <View
               class="flex-row items-center justify-between"
-              style={{ paddingLeft: 58, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: EXPANDER_DIVIDER }}
+              style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 10, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
             >
               <View class="flex-1" style={{ marginRight: 12 }}>
                 <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary }}>卸载插件</Text>
@@ -426,6 +450,7 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
               </View>
               <FluentButton
                 small
+                destructive
                 label={confirmingUninstall() ? "确认卸载？" : "卸载插件"}
                 accessibilityLabel="卸载插件"
                 onPress={() => {

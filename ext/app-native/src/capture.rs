@@ -72,7 +72,7 @@ pub(super) fn screenshot_impl(index: i32) -> Result<String, String> {
         bytes.resize(MIN_CACHE_BYPASS, 0);
     }
     use std::io::Write;
-    let path = std::env::temp_dir().join(format!("yiguang-shot-{}.bmp",std::process::id()));
+    let path = std::env::temp_dir().join(format!("translate-shot-{}.bmp",std::process::id()));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(windows)]

@@ -33,14 +33,23 @@ try {
             Remove-Item -LiteralPath $old
         }
     }
-    Copy-Item -LiteralPath '.nsh/ocr/yiguang-ocr.exe' -Destination $folder -Force
+    Copy-Item -LiteralPath '.nsh/ocr/translate-ocr.exe' -Destination $folder -Force
     New-Item -ItemType Directory -Path "$folder/licenses" -Force | Out-Null
     Copy-Item -Path '.nsh/ocr/licenses/*' -Destination "$folder/licenses" -Force
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $staging = Join-Path (Resolve-Path $out) ("package-"+[guid]::NewGuid()+".zip")
-    [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "$out/$name").Path,$staging,[IO.Compression.CompressionLevel]::Optimal,$true)
+    $outPath = (Resolve-Path $out).Path
+    $rootDir = (Resolve-Path "$out/$name").Path
+    $staging = Join-Path $outPath ("package-"+[guid]::NewGuid()+".zip")
+    $archive = [IO.Compression.ZipFile]::Open($staging, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($file in Get-ChildItem -LiteralPath $rootDir -Recurse -File) {
+            $rel = $file.FullName.Substring($rootDir.Length + 1).Replace('\', '/')
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, "$name/$rel", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+        }
+    } finally { $archive.Dispose() }
     Move-Item -LiteralPath $staging -Destination "$out/$name.zip" -Force
     $result = & ./tools/Test-Package.ps1 -Output $out
-    $result.SHA256.ToLowerInvariant()+"  $name.zip" | Set-Content -Encoding utf8NoBOM -LiteralPath "$out/$name.zip.sha256"
+    [IO.File]::WriteAllText((Join-Path $outPath "$name.zip.sha256"), ($result.SHA256.ToLowerInvariant()+"  $name.zip`n"), [Text.UTF8Encoding]::new($false))
     $result
 } finally { Pop-Location }

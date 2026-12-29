@@ -1,8 +1,8 @@
-import { createAiProvider } from "./src/providers/ai";
-import { DEFAULT_SETTINGS } from "./src/settings";
+import { createAiProvider } from "../src/providers/ai";
+import { DEFAULT_SETTINGS } from "../src/settings";
 import { expect, test } from "nsh/test";
-import { detectScript, resolveTarget } from "./src/languages";
-import { bingProvider, googleProvider, mymemoryProvider, transmartProvider } from "./src/providers/web";
+import { detectScript, resolveTarget } from "../src/languages";
+import { googleProvider, mymemoryProvider } from "../src/providers/web";
 
 test("script detection", () => {
   expect(detectScript("你好世界")).toBe("zh-Hans");
@@ -26,10 +26,7 @@ async function fixture(provider: typeof googleProvider, data: unknown, host: str
     globalThis.fetch = async (url) => {
       const address = String(url);
       urls.push(address);
-      const body = address.endsWith("/translator")
-        ? 'params_AbusePreventionHelper = [123,"fixture"]; IG:"test"'
-        : JSON.stringify(data);
-      return { ok: true, status: 200, text: async () => body } as Response;
+      return { ok: true, status: 200, text: async () => JSON.stringify(data) } as Response;
     };
     const result = await provider.translate({text:"Hello", from:"en", to:"zh-Hans"});
     expect(urls.length).toBeGreaterThan(0);
@@ -40,18 +37,15 @@ async function fixture(provider: typeof googleProvider, data: unknown, host: str
   }
 }
 
-test("Bing token and translation response", () =>
-  fixture(bingProvider, [{translations:[{text:"你好"}]}], "www.bing.com"));
 test("Google combines multiple segments", () =>
   fixture(googleProvider, [[["你"],["好"]],null,"en"], "translate.googleapis.com"));
 test("MyMemory reads translatedText", () =>
   fixture(mymemoryProvider, {responseData:{translatedText:"你好"}}, "api.mymemory.translated.net"));
-test("Transmart session and translation", () =>
-  fixture(transmartProvider, {auto_translation:["你好"]}, "transmart.qq.com"));
 
 test("OpenAI stream requires a completion marker and rejects length truncation",async()=>{
   const original = globalThis.fetch;
-  const model = createAiProvider({...DEFAULT_SETTINGS.providers[7],enabled:true});
+  const openai = DEFAULT_SETTINGS.providers.find(p => p.kind === "openai")!;
+  const model = createAiProvider({...openai,enabled:true});
   try {
     for(const ending of ["", 'data: {"choices":[{"finish_reason":"length"}]}\n', "data: [DONE]"]) {
       const bytes = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"翻译"}}]}\r\n\r\n'+ending);
@@ -78,8 +72,9 @@ test("OpenAI stream requires a completion marker and rejects length truncation",
 test("vision image is attached only to the selected AI protocol",async()=>{
   const original = globalThis.fetch;
   try {
+    const openai = DEFAULT_SETTINGS.providers.find(p => p.kind === "openai")!;
     for (const format of ["openai","anthropic","google"] as const) {
-      const model = createAiProvider({...DEFAULT_SETTINGS.providers[7],format,enabled:true,stream:false});
+      const model = createAiProvider({...openai,format,enabled:true,stream:false});
       let body:any;
       globalThis.fetch = async (_,init) => {
         body=JSON.parse(String(init?.body));

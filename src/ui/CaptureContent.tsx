@@ -85,29 +85,48 @@ export function CaptureContent() {
         <View class="absolute inset-0" style={{ backgroundColor: "rgba(0,0,0,0.35)" }} />
       )}
       {rect() ? (
-        <View
-          class="absolute"
-          style={{
-            left: rect()!.x,
-            top: rect()!.y,
-            width: rect()!.width,
-            height: rect()!.height,
-            borderWidth: 1.5,
-            borderColor: accentColors().defaultFill,
-          }}
-        />
+        <>
+          <View
+            class="absolute"
+            style={{
+              left: rect()!.x,
+              top: rect()!.y,
+              width: rect()!.width,
+              height: rect()!.height,
+              borderWidth: 1.5,
+              borderColor: accentColors().defaultFill,
+              pointerEvents: "none",
+            }}
+          />
+          {rect()!.width >= 16 && rect()!.height >= 16 ? (
+            <View
+              class="absolute"
+              style={{
+                left: rect()!.x,
+                top: Math.max(8, rect()!.y >= 32 ? rect()!.y - 28 : rect()!.y + 6),
+                borderRadius: 4,
+                paddingHorizontal: 8,
+                paddingVertical: 3,
+                backgroundColor: colors.flyoutFill,
+                borderWidth: 1,
+                borderColor: colors.flyoutStroke,
+                pointerEvents: "none",
+              }}
+            >
+              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 11.5, color: colors.textPrimary }}>
+                {`${Math.round(rect()!.width)} × ${Math.round(rect()!.height)}`}
+              </Text>
+            </View>
+          ) : null}
+        </>
       ) : null}
-      <View class="absolute left-0 right-0 items-center" style={{ top: 32, pointerEvents: "none" }}>
+      <View class="absolute left-0 right-0 items-center" style={{ top: 28, pointerEvents: "none" }}>
         <View style={{ borderRadius: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.flyoutFill, borderWidth: 1, borderColor: colors.flyoutStroke, boxShadow: [{ x: 0, y: 4, blur: 16, color: "rgba(0,0,0,0.4)" }] }}>
           <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary }}>
-            {state.copyOnly ? "拖选取词区域，Esc 取消" : "拖选要翻译的区域，Esc 取消"}
+            {state.copyOnly ? "拖选取词区域 · 右键或 Esc 取消" : "拖选要翻译的区域 · 右键或 Esc 取消"}
           </Text>
         </View>
       </View>
     </View>
   );
-}
-/** Called by the window's open-change: cancel reports nothing to translate. */
-export function captureCancelled(): void {
-  void finishCapture(null);
 }

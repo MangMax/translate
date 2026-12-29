@@ -7,7 +7,7 @@ import { finishCapture, screenshotTranslate, selectionTranslate, showInputWindow
 import { scheduleMemoryTrim, suppressZombieShells } from "./src/native";
 import { scanPlugins } from "./src/plugins/runtime";
 import { flushSettings, settingsAvailable, loadSettings, settings, settingsLoaded } from "./src/settings";
-import { capture, capturingHotkey, hotkeyErrors, settingsOpen, transOpen, transPinned, transPlacement } from "./src/state";
+import { capture, capturingHotkey, hotkeyErrors, settingsOpen, transOpen, transPlacement } from "./src/state";
 import { CaptureContent } from "./src/ui/CaptureContent";
 import { DropdownWindowHost } from "./src/ui/DropdownWindow";
 import { SettingsContent } from "./src/ui/SettingsContent";
@@ -267,7 +267,7 @@ function App() {
         // 1007, so the default clears it and the pane adapts live.
         defaultSize={{ width: 1100, height: 700 }}
         minSize={{ width: 640, height: 480 }}
-        titleBar={{ style: "hidden" }}
+        titleBar={{ style: "hidden", height: 48 }}
       >
         <SettingsContent />
       </Window>

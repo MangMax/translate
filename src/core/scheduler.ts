@@ -36,7 +36,7 @@ export async function query(provider: Provider, req: TranslateRequest, timeout: 
     try { parts.push(await next()); }
     catch (error) {
       // Retry only transient errors on unmetered built-ins, before any output.
-      if (started || !["google","transmart","bing"].includes(provider.id) ||
+      if (started || provider.id !== "google" ||
           !/HTTP 50[234]|network|网络/i.test(String(error))) throw error;
       await new Promise(r => setTimeout(r, 300));
       parts.push(await next());

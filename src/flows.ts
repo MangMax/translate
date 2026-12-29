@@ -9,7 +9,7 @@ import { Sys } from "app-native";
 import { Window, displays } from "nsh/desktop";
 import { readSelection, captureScreen, cropShot, cursorPosition, excludeFromCapture, forceForeground, scheduleMemoryTrim } from "./native";
 import { settings } from "./settings";
-import { capture, NO_SELECTION, transNotice, transOpen, transPlacement, transSeed, type TransPlacement } from "./state";
+import { capture, NO_SELECTION, transNotice, transOpen, transPlacement, transSeed } from "./state";
 
 /** Nominal window size for first-open placement math; once the shell exists
  * its real bounds drive the clamping and centering instead. */

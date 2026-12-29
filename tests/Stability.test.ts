@@ -1,8 +1,8 @@
-import { containsCursor, panelTarget } from "./src/core/placement";
+import { containsCursor, panelTarget } from "../src/core/placement";
 import { expect, test } from "nsh/test";
-import { chunkText } from "./src/core/chunks";
-import { createDebounce } from "./src/core/session";
-import { DEFAULT_SETTINGS, decodeSettings, encodeSettings } from "./src/settings";
+import { chunkText } from "../src/core/chunks";
+import { createDebounce } from "../src/core/session";
+import { DEFAULT_SETTINGS, decodeSettings, encodeSettings } from "../src/settings";
 
 test("long chunks preserve emoji at the boundary", () => {
   const text = "x".repeat(3800) + "🙂end";

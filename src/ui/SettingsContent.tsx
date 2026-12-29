@@ -1,11 +1,11 @@
 import { ReadingPage } from "./settings/ReadingPage";
 import { Scroll, Text, View, keymap, signal } from "nsh";
 import { createAnimatedValue, createMotion, effect } from "nsh";
+import { currentWindow } from "nsh/desktop";
 import { useDropdownKeys } from "./DropdownWindow";
 import { settings } from "../settings";
 import { capturingHotkey } from "../state";
-import { FLUENT_FONT, FluentTextBox, IconImage, accentColors, colors, motionTokens, radii } from "./common";
-import { icon } from "./icons";
+import { FLUENT_FONT, FluentTextBox, IconButton, IconImage, accentColors, colors, fluentTooltip, motionTokens, radii } from "./common";
 import { GeneralPage } from "./settings/GeneralPage";
 import { ChannelsPage } from "./settings/ChannelsPage";
 import { addChannelOpen, AddChannelDialogContent } from "./settings/AddChannelDialog";
@@ -16,16 +16,19 @@ export { validateHotkey, keystrokeKeys } from "./settings/HotkeyDialog";
 
 type PageId = "general" | "channels" | "reading";
 
-function NavItem(props: { page: PageId; current: () => PageId; icon: string; label: string; compact?: boolean; onSelect: (page: PageId) => void }) {
-  // The closure must read the signal inside the reactive style/text
-  // evaluation — capturing `current() === page` once here freezes it.
+function NavItem(props: {
+  page: PageId;
+  current: () => PageId;
+  icon: string;
+  label: string;
+  compact: () => boolean;
+  onSelect: (page: PageId) => void;
+}) {
   const selected = () => props.current() === props.page;
   const hovered = signal(false);
   const pressed = signal(false);
-  // XAML's state map: unselected rides transparent → secondary (hover) →
-  // tertiary (pressed); selected rests at secondary and inverts the ramp —
-  // tertiary on hover, back to secondary pressed. SubtleFill alphas, dark:
-  // secondary 0.059, tertiary 0.039.
+  // XAML NavigationViewItem state map: unselected transparent → secondary (hover) → tertiary (pressed);
+  // selected rests at secondary and darkens to tertiary on hover.
   const fill = () => {
     const secondary = colors.subtleFillSecondary;
     const tertiary = colors.subtleFillTertiary;
@@ -41,6 +44,7 @@ function NavItem(props: { page: PageId; current: () => PageId; icon: string; lab
   return (
     <View
       role="button"
+      tooltip={props.compact() ? fluentTooltip(props.label) : undefined}
       accessibilityLabel={props.label}
       accessibilityState={{ selected: selected() }}
       onPress={() => props.onSelect(props.page)}
@@ -55,41 +59,30 @@ function NavItem(props: { page: PageId; current: () => PageId; icon: string; lab
       style={{
         height: 36,
         borderRadius: radii.control,
-        // NavigationViewItemButtonMargin = 4,2 verbatim (themeresources
-        // line 228): the fill starts 4px in from the pane's edge — pixel-
-        // confirmed on PowerToys where the gap scans 12px total only
-        // because the raw capture includes 8px of invisible window frame.
-        // The rows stride 40px (36 + 2 + 2).
-        marginHorizontal: 4,
+        marginHorizontal: props.compact() ? 4 : 8,
         marginVertical: 2,
         backgroundColor: fill(),
         transitionProperty: "colors",
         transitionDuration: motionTokens.colorDuration,
         transitionTimingFunction: motionTokens.colorEase,
       }}
+      focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}
     >
-      {/* The 40px icon box of the XAML template, the glyph centered in it;
-          the label follows the box with no extra margin. */}
       <View class="items-center justify-center" style={{ width: 40, height: 36 }}>
         <IconImage name={props.icon} size={16} color={colors.textPrimary} />
       </View>
-      {props.compact ? null : (
+      <If when={!props.compact()}>
         <Text
           style={{
             fontFamily: FLUENT_FONT,
             fontSize: 14,
-            // NavigationViewItemPresenter verbatim: every state — Selected
-            // included — keeps FontWeight Normal; only the foreground brush
-            // changes (NavigationView_themeresources.xaml, the Selected
-            // visual state sets no FontWeight). The pill and the fill carry
-            // the emphasis, not the type.
             fontWeight: "normal",
             color: colors.textPrimary,
           }}
         >
           {props.label}
         </Text>
-      )}
+      </If>
     </View>
   );
 }
@@ -101,82 +94,76 @@ const PAGE_TITLES: Record<PageId, string> = {
 };
 const PAGE_ORDER: PageId[] = ["general", "channels", "reading"];
 
-/** The settings search index: every searchable row with its page and a
- * few keywords, mirroring what PowerToys' AutoSuggestBox surfaces. */
-const SEARCH_INDEX: Array<{ page: PageId; title: string; caption: string; keywords: string }> = [
-  { page:"general", title:"隐私与朗读", caption:"行为", keywords:"本地 无痕 图标 语音 朗读" },
-  { page:"general", title:"截图取词", caption:"截图识别", keywords:"视觉模型 OCR 图片 复制 语言" },
-  { page: "general", title: "我的语言", caption: "翻译语言", keywords: "语言 翻译 language own" },
-  { page: "general", title: "外语", caption: "翻译语言", keywords: "语言 外语 foreign" },
-  { page: "general", title: "划词翻译", caption: "快捷键", keywords: "划词 选中 快捷键 hotkey selection" },
-  { page: "general", title: "输入翻译", caption: "快捷键", keywords: "输入 快捷键 hotkey input" },
-  { page: "general", title: "截图翻译", caption: "快捷键", keywords: "截图 ocr 快捷键 hotkey screenshot" },
-  { page: "general", title: "本机 OCR 引擎", caption: "截图识别", keywords: "模型 下载 文字识别 图像 paddle small tiny windows ocr" },
-  { page: "general", title: "朗读声音", caption: "隐私与朗读", keywords: "模型 tts ai 发音 音标 语音 合成" },
-  { page: "general", title: "保留换行", caption: "截图识别", keywords: "ocr 换行 linebreak" },
-  { page: "general", title: "开机自动启动", caption: "行为", keywords: "启动 开机 launch startup" },
-  { page: "general", title: "输入时实时翻译", caption: "行为", keywords: "实时 增量 incremental" },
-  { page: "general", title: "渠道调度", caption: "翻译方式", keywords: "并行 优先 按需 超时" },
-  { page: "reading", title: "翻译历史", caption: "历史", keywords: "收藏 保留 清理" },
-  { page: "reading", title: "阅读外观", caption: "外观", keywords: "主题 浅色 深色 字号 紧凑" },
-  { page: "reading", title: "自定义 AI 动作", caption: "术语表", keywords: "提示词 导入 导出" },
-  { page: "channels", title: "Google 翻译", caption: "翻译渠道", keywords: "谷歌 google 免费 channel" },
-  { page: "channels", title: "DeepL", caption: "翻译渠道", keywords: "deepl key 密钥" },
-  { page: "channels", title: "百度翻译", caption: "翻译渠道", keywords: "baidu 百度 appid 密钥" },
-  { page: "channels", title: "AI 渠道", caption: "翻译渠道", keywords: "ai openai anthropic gemini deepseek ollama 模型 自定义" },
+/** The settings search index: every searchable row with its page, semantic icon,
+ * and keywords, mirroring Windows 11 Settings / PowerToys AutoSuggestBox. */
+const SEARCH_INDEX: Array<{ page: PageId; icon: string; title: string; caption: string; keywords: string }> = [
+  { page: "general", icon: "globe", title: "我的语言", caption: "翻译语言", keywords: "语言 翻译 language own" },
+  { page: "general", icon: "globe", title: "外语", caption: "翻译语言", keywords: "语言 外语 foreign" },
+  { page: "general", icon: "routing", title: "渠道调度", caption: "翻译方式", keywords: "并行 优先 按需 调度 mode" },
+  { page: "general", icon: "clock", title: "单次请求超时", caption: "翻译方式", keywords: "超时 timeout 秒" },
+  { page: "general", icon: "clock", title: "显示渠道耗时", caption: "翻译方式", keywords: "耗时 timing ms" },
+  { page: "general", icon: "keyboard", title: "划词翻译", caption: "快捷键", keywords: "划词 选中 快捷键 hotkey selection" },
+  { page: "general", icon: "keyboard", title: "输入翻译", caption: "快捷键", keywords: "输入 快捷键 hotkey input" },
+  { page: "general", icon: "scan-line", title: "截图取词", caption: "快捷键", keywords: "截图 取词 复制 快捷键 hotkey extract" },
+  { page: "general", icon: "camera", title: "截图翻译", caption: "快捷键", keywords: "截图 ocr 快捷键 hotkey screenshot" },
+  { page: "general", icon: "scan-line", title: "本机 OCR 引擎", caption: "截图识别", keywords: "模型 下载 文字识别 图像 paddle small tiny windows ocr" },
+  { page: "general", icon: "image", title: "图片文字识别", caption: "截图识别", keywords: "视觉模型 vision ocr 图片" },
+  { page: "general", icon: "layout-compact", title: "保留换行", caption: "截图识别", keywords: "ocr 换行 linebreak" },
+  { page: "general", icon: "shield", title: "纯本地模式", caption: "隐私与朗读", keywords: "本地 local 回环 隐私" },
+  { page: "general", icon: "eye-off", title: "无痕模式", caption: "隐私与朗读", keywords: "无痕 隐私 private 缓存" },
+  { page: "general", icon: "speaker", title: "朗读声音", caption: "隐私与朗读", keywords: "模型 tts ai 发音 语音 合成" },
+  { page: "general", icon: "book-letter", title: "AI 音标", caption: "隐私与朗读", keywords: "音标 ipa 发音 ai" },
+  { page: "general", icon: "power", title: "开机自动启动", caption: "行为", keywords: "启动 开机 launch startup" },
+  { page: "general", icon: "zap", title: "输入时实时翻译", caption: "行为", keywords: "实时 增量 incremental" },
+  { page: "channels", icon: "plug", title: "Google 翻译", caption: "翻译渠道", keywords: "谷歌 google 免费 channel" },
+  { page: "channels", icon: "plug", title: "DeepL", caption: "翻译渠道", keywords: "deepl key 密钥" },
+  { page: "channels", icon: "plug", title: "百度翻译", caption: "翻译渠道", keywords: "baidu 百度 appid 密钥" },
+  { page: "channels", icon: "sparkle", title: "AI 渠道", caption: "翻译渠道", keywords: "ai openai anthropic gemini deepseek ollama 模型 自定义" },
+  { page: "reading", icon: "dark-theme", title: "应用主题", caption: "阅读外观", keywords: "主题 浅色 深色 跟随系统 theme" },
+  { page: "reading", icon: "text-font", title: "译文字号", caption: "阅读外观", keywords: "字号 字体 大小 font" },
+  { page: "reading", icon: "layout-compact", title: "紧凑模式", caption: "阅读外观", keywords: "紧凑 间距 compact" },
+  { page: "reading", icon: "history", title: "翻译历史", caption: "历史", keywords: "收藏 保留 清理 history" },
+  { page: "reading", icon: "sparkle", title: "自定义 AI 动作", caption: "AI 定制", keywords: "提示词 指令 custom action" },
+  { page: "reading", icon: "book-letter", title: "AI 术语表", caption: "AI 定制", keywords: "术语 词表 导入 导出 glossary" },
 ];
 
-/** PowerToys' TitleBar search: an AutoSuggestBox-styled text box with the
- * Find glyph pinned at its right edge. The results flyout itself renders
- * at the root of the window (SettingsSearchResults) — inside the titlebar
- * row it would paint UNDER the content area, because siblings paint in
- * tree order and no z-index can lift a grandchild past a later cousin. */
-function SettingsSearch(props: { query: () => string; onQuery: (value: string) => void }) {
+/** PowerToys' TitleBar AutoSuggestBox with clear button + Find glyph. */
+function SettingsSearch(props: { query: () => string; width: () => number; onQuery: (value: string) => void }) {
   return (
-    <View style={{ width: 460, position: "relative" }}>
+    <View style={{ width: props.width(), position: "relative" }}>
       <FluentTextBox
-        width={460}
+        width={props.width()}
         value={props.query}
         placeholder="搜索设置"
         onChange={props.onQuery}
-        paddingRight={32}
+        paddingRight={props.query() ? 58 : 34}
       />
-      {/* AutoSuggestBox QueryIcon: the Find glyph centered in a 32px cell
-          at the box's right edge, in TextFillColorSecondary. */}
-      <View class="items-center justify-center" style={{ position: "absolute", right: 1, top: 1, width: 32, height: 30, pointerEvents: "none" }}>
-        <IconImage name="search" size={16} color={colors.textSecondary} />
+      <View class="flex-row items-center" style={{ position: "absolute", right: 3, top: 2, height: 28, gap: 2 }}>
+        <If when={Boolean(props.query())}>
+          <IconButton
+            name="close"
+            size={11}
+            box={24}
+            color={colors.textSecondary}
+            accessibilityLabel="清除搜索"
+            onPress={() => props.onQuery("")}
+          />
+        </If>
+        <View class="items-center justify-center" style={{ width: 26, height: 26, pointerEvents: "none" }}>
+          <IconImage name="search" size={14} color={colors.textSecondary} />
+        </View>
       </View>
     </View>
   );
 }
 
-/** NavigationView's selection indicator, reimplemented frame-exact from the
- * microsoft-ui-xaml source (NavigationView.cpp PlayIndicatorAnimations).
- * WinUI plays two composition animations — an outgoing and an incoming
- * indicator — whose math overlaps so precisely that the pair reads as one
- * bar. The per-frame edge positions reduce to three keyframes on a single
- * element with transformOrigin "top":
- *
- * - total duration 600ms, with a StepEasing (IsFinalStepSingleFrame) jump
- *   at exactly 200ms — the centerAnim/posAnim step;
- * - phase 1 (0..200ms): the near edge pins at the old item while the far
- *   edge stretches toward the new one. Scale runs 1 → 1+D/16 on
- *   c_frame1 = bezier(0.9, 0.1, 1.0, 0.2) — a fast-in curve;
- * - phase 2 (200..600ms): the far edge pins at the new item's resting edge
- *   while the near edge slides onto it. Scale runs back 1+D/16 → 1 on
- *   c_frame2 = bezier(0.1, 0.9, 0.2, 1.0) — a fast-out curve;
- * - moving down: translateY holds still in phase 1 and slides in phase 2;
- *   moving up: it slides in phase 1 and holds in phase 2 — the mirror image,
- *   exactly as the centerAnim flips 0↔dimension in the source.
- *
- * The outgoing indicator's opacity fade never becomes visible: the incoming
- * indicator renders the same accent color at the same position beneath it. */
+/** NavigationView's selection indicator, frame-exact from microsoft-ui-xaml
+ * NavigationView.cpp PlayIndicatorAnimations (600ms two-phase stretch). */
 function indicatorKeyframes(fromPos: number, toPos: number): { ty: any[]; scale: any[] } {
   const distance = Math.abs(toPos - fromPos);
-  // scaleAnim's peak: |to - from| / dimension + 1, dimension = 16px height.
   const stretch = 1 + distance / 16;
-  const frame1 = [0.9, 0.1, 1.0, 0.2]; // c_frame1point1/2, into the step
-  const frame2 = [0.1, 0.9, 0.2, 1.0]; // c_frame2point1/2, out of the step
+  const frame1 = [0.9, 0.1, 1.0, 0.2];
+  const frame2 = [0.1, 0.9, 0.2, 1.0];
   const step = 200 / 600;
   const scale = [
     { offset: 0, value: 1, easing: frame1 },
@@ -186,13 +173,11 @@ function indicatorKeyframes(fromPos: number, toPos: number): { ty: any[]; scale:
   const ty =
     toPos > fromPos
       ? [
-          // Down: the top edge pins through the stretch, then slides.
           { offset: 0, value: fromPos, easing: "linear" },
           { offset: step, value: fromPos, easing: frame2 },
           { offset: 1, value: toPos },
         ]
       : [
-          // Up: the top edge slides with the stretch, then pins.
           { offset: 0, value: fromPos, easing: frame1 },
           { offset: step, value: toPos, easing: "linear" },
           { offset: 1, value: toPos },
@@ -201,24 +186,16 @@ function indicatorKeyframes(fromPos: number, toPos: number): { ty: any[]; scale:
 }
 
 export function SettingsContent() {
-  // The dropdown's keyboard navigation lives here, in the owning window:
-  // the popup is a non-activating shell that never holds the focus, so
-  // the keys land in this keymap — XAML's input-only popup arrangement.
+  const win = currentWindow();
   useDropdownKeys("settings");
   const page = signal<PageId>("general");
-  // The content scroll container, handed to the channels page: the drag
-  // auto-scroll drives it imperatively while the cursor rests at an edge.
   const scrollRefBox = { current: null as any, offsetY: 0 as number | undefined };
   const pillTop = createAnimatedValue(0);
   const pillScale = createAnimatedValue(1);
-  // The rest position the last animation settled at, in item units (0, 1,
-  // 2): animations restart from a settled rest - NavigationView itself snaps
-  // to the last rest when a new selection interrupts mid-flight.
   let restIndex = 0;
   effect(() => {
     const next = PAGE_ORDER.indexOf(page());
     if (next === restIndex) return;
-    // Each item strides 40px (36 of height + 2 of margin on either side).
     const frames = indicatorKeyframes(restIndex * 40, next * 40);
     restIndex = next;
     setTimeout(() => {
@@ -226,9 +203,18 @@ export function SettingsContent() {
       pillScale.keyframes(frames.scale, { duration: 600 });
     }, 0);
   });
+  const motion = createMotion({ initial: { opacity: 1, translateY: 0 } });
   const selectPage = (next: PageId) => {
     if (next === page()) return;
     page.set(next);
+    // Reset scroll position to the top whenever switching settings pages so the
+    // new page title and top group are always immediately visible.
+    scrollRefBox.offsetY = 0;
+    try {
+      scrollRefBox.current?.scrollTo({ y: 0, animated: false });
+    } catch {
+      // Scroll view may not be mounted yet.
+    }
     motion.reset();
     void motion.play({
       keyframes: { opacity: [0, 1], translateY: [10, 0] },
@@ -236,21 +222,62 @@ export function SettingsContent() {
       easing: "easeOut",
     });
   };
-  // Content pages enter with a soft rise — recomputed on every switch.
-  const motion = createMotion({ initial: { opacity: 1, translateY: 0 } });
-  // PowerToys' NavigationView pane is adaptive: ExpandedModeThresholdWidth
-  // 1007 (ShellPage.xaml) — wider windows get the full 320px pane, narrower
-  // ones the 48px compact strip of icon-only items.
+
+  // Adaptive NavigationView pane: expanded 260px on wide windows, 48px compact rail below 960px.
   const winWidth = signal(1100);
-  const compact = () => winWidth() < 1007;
-  // The search box's text, lifted here so the results flyout can render at
-  // the root of the window — above the content area it must overlay.
+  const compact = () => winWidth() < 960;
+  const paneWidth = () => (compact() ? 48 : 260);
+  const captionInset = () => Math.max(138, (win.titleBar?.().right ?? 0) + 4);
+  // Responsive search width: 440px when wide, smoothly shrinking on narrow windows (640-960px).
+  const searchWidth = () => Math.min(440, Math.max(200, winWidth() - 320));
+  const searchLeft = () => {
+    const w = searchWidth();
+    const centered = (winWidth() - w) / 2;
+    const minLeft = 108;
+    const maxLeft = Math.max(minLeft, winWidth() - captionInset() - w - 12);
+    return Math.round(Math.max(minLeft, Math.min(centered, maxLeft)));
+  };
+
   const searchQuery = signal("");
+  const searchActive = signal(0);
   const searchMatches = () => {
     const text = searchQuery().trim().toLowerCase();
     if (!text) return [];
     return SEARCH_INDEX.filter((entry) => `${entry.title} ${entry.caption} ${entry.keywords}`.toLowerCase().includes(text)).slice(0, 8);
   };
+  const showSearchFlyout = () => searchQuery().trim().length > 0;
+
+  effect(() => {
+    const matches = searchMatches();
+    if (!showSearchFlyout()) return;
+    const removers: Array<() => void> = [];
+    const bind = (key: string, fn: () => void) => {
+      try {
+        removers.push(keymap.bind(key, fn, { overFocused: true, when: "always" }));
+      } catch {
+        // Ignore platform-reserved keys.
+      }
+    };
+    bind("down", () => {
+      if (matches.length) searchActive.set((searchActive() + 1) % matches.length);
+    });
+    bind("up", () => {
+      if (matches.length) searchActive.set((searchActive() - 1 + matches.length) % matches.length);
+    });
+    bind("enter", () => {
+      const picked = matches[searchActive()];
+      if (picked) {
+        selectPage(picked.page);
+        searchQuery.set("");
+      }
+    });
+    bind("escape", () => searchQuery.set(""));
+    return () => removers.forEach((off) => off());
+  });
+
+  const privacyLabel = () =>
+    settings().localOnly ? "纯本地模式" : settings().privateMode ? "无痕模式" : "";
+
   return (
     <View
       class="flex-1"
@@ -260,104 +287,109 @@ export function SettingsContent() {
         if (width && Math.abs(width - winWidth()) > 1) winWidth.set(width);
       }}
     >
-      {/* PowerToys' custom TitleBar control (ShellPage.xaml): a 48px strip
-          above everything, the app icon and name at the left inside a 16px
-          inset, the settings search box centered in the window. The whole
-          strip is the drag region; the host's caption buttons overlay its
-          right end. */}
-      <View class="flex-row items-center" desktop={{ windowDrag: true }} style={{ height: 48, paddingHorizontal: 16 }}>
-        <View class="flex-row items-center" style={{ width: 320 }}>
-          <IconImage name="translate" size={16} color={colors.textSecondary} />
-          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginLeft: 8 }}>翻译</Text>
+      {/* WinUI 3 custom TitleBar (48px, matching titleBar={{ style:"hidden", height:48 }}):
+          app icon + name on the left, responsive AutoSuggestBox centered without colliding
+          with the right caption buttons even at 640px minWidth. */}
+      <View
+        class="flex-row items-center"
+        desktop={{ windowDrag: true }}
+        style={{ height: 48, paddingLeft: 20, paddingRight: captionInset(), position: "relative" }}
+      >
+        <View class="flex-row items-center">
+          <IconImage name="logo" size={16} />
+          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginLeft: 10 }}>翻译设置</Text>
         </View>
-        <View class="flex-1 items-center">
-          <View desktop={{ windowDrag: false }}>
-            <SettingsSearch query={() => searchQuery()} onQuery={(value) => searchQuery.set(value)} />
-          </View>
-        </View>
-        {/* Balance spacer matching the logo zone so the box centers on the
-            window; the caption buttons overlay whatever sits under them. */}
-        <View style={{ width: 320 }} />
-      </View>
-      <View class="flex-1 flex-row">
-      {/* NavigationView left pane */}
-      <View style={{ width: compact() ? 48 : 320 }}>
-        <View style={{ marginTop: 8, position: "relative" }}>
-          {/* The shared selection pill: positioned once at the first item,
-              driven by the two-phase stretch choreography above. */}
-          <View
-            style={{
-              position: "absolute",
-              // 3px wide, 16px tall, hugging the item's own left edge:
-              // the XAML indicator sits at the fill's edge inside a
-              // zero-offset wrapper grid (NavigationView_themeresources
-              // lines 600-603), pixel-confirmed on PowerToys at x12-14
-              // under the fill edge x12. Item margin 4 keeps them adjacent.
-              left: 4,
-              top: 12,
-              width: 3,
-              height: 16,
-              borderRadius: 2,
-              backgroundColor: accentColors().defaultFill,
-              transformOrigin: "top",
-              transform: [{ translateY: pillTop }, { scaleY: pillScale }],
-            }}
-          />
-          <NavItem page="general" current={() => page()} icon="settings" label="通用" compact={compact()} onSelect={selectPage} />
-          <NavItem page="channels" current={() => page()} icon="swap" label="翻译渠道" compact={compact()} onSelect={selectPage} />
-          <NavItem page="reading" current={()=>page()} icon="history" label="阅读与 AI" compact={compact()} onSelect={selectPage}/>
-        </View>
-      </View>
-      {/* Content area: PowerToys's settings window is one continuous
-          Mica surface — no layer fill, no boundary hairline; the cards
-          alone carry the elevation. */}
-      <View class="flex-1">
-        <Scroll
-          class="flex-1"
-          ref={(ref: any) => (scrollRefBox.current = ref)}
-          onScroll={(e: any) => {
-            // The drag auto-scroll needs the live offset — measure() does
-            // not report it, and scrollTo is absolute.
-            scrollRefBox.offsetY = e.offset.y;
+        <View
+          desktop={{ windowDrag: false }}
+          style={{
+            position: "absolute",
+            left: searchLeft(),
+            top: 8,
           }}
         >
-          <View style={[motion.style, { paddingHorizontal: 20, paddingTop: 8, alignItems: "center" }]}>
-            {/* PowerToys SettingsPageControl: the page column is capped at
-                PageMaxWidth 1000 (App.xaml line 71) and centers inside wide
-                windows — measured on the real app, the cards sit 114px in
-                from the pane edge at 1220px content width, exactly the
-                (1220-1000)/2+20 centering math. */}
-            <View style={{ width: "100%", maxWidth: 1000 }}>
-              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 28, fontWeight: "600", color: colors.textPrimary, marginBottom: 24 }}>
-                {PAGE_TITLES[page()]}
-              </Text>
-              {page() === "general" ? <GeneralPage /> : page()==="reading" ? <ReadingPage/> : <ChannelsPage scrollRefBox={scrollRefBox} />}
-            </View>
+          <SettingsSearch
+            query={() => searchQuery()}
+            width={searchWidth}
+            onQuery={(value) => {
+              searchQuery.set(value);
+              searchActive.set(0);
+            }}
+          />
+        </View>
+      </View>
+
+      <View class="flex-1 flex-row">
+        {/* NavigationView left pane: 8px horizontal inset keeps all 4 corners
+            of the selected capsule intact, aligning icons cleanly on x=20. */}
+        <View style={{ width: paneWidth(), paddingBottom: 12 }}>
+          <View style={{ marginTop: 4, position: "relative" }}>
+            <View
+              style={{
+                position: "absolute",
+                left: compact() ? 4 : 8,
+                top: 12,
+                width: 3,
+                height: 16,
+                borderRadius: 2,
+                backgroundColor: accentColors().defaultFill,
+                transformOrigin: "top",
+                transform: [{ translateY: pillTop }, { scaleY: pillScale }],
+              }}
+            />
+            <NavItem page="general" current={() => page()} icon="settings" label="通用" compact={compact} onSelect={selectPage} />
+            <NavItem page="channels" current={() => page()} icon="plug" label="翻译渠道" compact={compact} onSelect={selectPage} />
+            <NavItem page="reading" current={() => page()} icon="sparkle" label="阅读与 AI" compact={compact} onSelect={selectPage} />
           </View>
-        </Scroll>
+          <View class="flex-1" />
+          <If when={!compact()}>
+            <View style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.dividerStroke, marginHorizontal: 8 }}>
+              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textTertiary }}>翻译 1.2.2</Text>
+              <If when={Boolean(privacyLabel())}>
+                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 11, color: accentColors().text, marginTop: 2 }}>{privacyLabel()}</Text>
+              </If>
+            </View>
+          </If>
+        </View>
+
+        {/* Content area: continuous Mica surface with 10px top breathing clearance
+            below the TitleBar so scrolled cards never butt against the search box. */}
+        <View class="flex-1" style={{ marginTop: 6 }}>
+          <Scroll
+            class="flex-1"
+            ref={(ref: any) => (scrollRefBox.current = ref)}
+            onScroll={(e: any) => {
+              scrollRefBox.offsetY = e.offset.y;
+            }}
+          >
+            <View style={[motion.style, { paddingHorizontal: 24, paddingTop: 6, alignItems: "center" }]}>
+              <View style={{ width: "100%", maxWidth: 960 }}>
+                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 28, fontWeight: "700", color: colors.textPrimary, marginBottom: 18 }}>
+                  {PAGE_TITLES[page()]}
+                </Text>
+                {page() === "general" ? <GeneralPage /> : page() === "reading" ? <ReadingPage /> : <ChannelsPage scrollRefBox={scrollRefBox} />}
+              </View>
+            </View>
+          </Scroll>
+        </View>
       </View>
-      </View>
-      {/* The hotkey capture dialog, modal over the whole window — PowerToys'
-          ContentDialog idiom: keys are pressed, not typed. */}
+
+      {/* Modal overlays painted above everything */}
       {capturingHotkey() ? (
         <HotkeyCaptureDialog
           hotkey={capturingHotkey()!}
           label={{ selection: "划词翻译", input: "输入翻译", screenshot: "截图翻译", extract: "截图取词" }[capturingHotkey()!]}
         />
       ) : null}
-      {/* The add-channel picker, same overlay idiom: rendered at the root so
-          its absolute fill covers the window instead of clipping to the
-          scroll column it was opened from. */}
       {addChannelOpen() ? <AddChannelDialogContent /> : null}
-      {/* The AutoSuggestBox results flyout, painted last so nothing covers
-          it: a MenuFlyout-styled surface centered under the search box. */}
-      {searchMatches().length > 0 ? (
+
+      {/* AutoSuggestBox results flyout */}
+      {showSearchFlyout() ? (
         <View
           style={{
             position: "absolute",
-            top: 42,
-            left: Math.max(16, (winWidth() - 460) / 2),
-            width: 460,
+            top: 44,
+            left: searchLeft(),
+            width: searchWidth(),
             borderRadius: radii.overlay,
             borderWidth: 1,
             borderColor: colors.flyoutStroke,
@@ -369,34 +401,43 @@ export function SettingsContent() {
             ],
           }}
         >
-          {searchMatches().map((entry) => (
-            <View
-              role="button"
-              accessibilityLabel={entry.title}
-              class="flex-row items-center"
-              style={{
-                marginHorizontal: 5,
-                marginVertical: 2,
-                paddingHorizontal: 11,
-                paddingVertical: 8,
-                borderRadius: radii.control,
-                transitionProperty: "colors",
-                transitionDuration: motionTokens.fasterDuration,
-                transitionTimingFunction: motionTokens.colorEase,
-              }}
-              hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
-              onPress={() => {
-                selectPage(entry.page);
-                searchQuery.set("");
-              }}
-            >
-              <IconImage name="settings" size={16} color={colors.textSecondary} />
-              <View style={{ marginLeft: 12 }}>
-                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textPrimary }}>{entry.title}</Text>
-                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>{`${PAGE_TITLES[entry.page]} · ${entry.caption}`}</Text>
+          {searchMatches().length > 0 ? (
+            searchMatches().map((entry, idx) => (
+              <View
+                role="button"
+                accessibilityLabel={entry.title}
+                class="flex-row items-center"
+                style={{
+                  marginHorizontal: 5,
+                  marginVertical: 2,
+                  paddingHorizontal: 11,
+                  paddingVertical: 8,
+                  borderRadius: radii.control,
+                  backgroundColor: searchActive() === idx ? colors.subtleFillSecondary : "transparent",
+                  transitionProperty: "colors",
+                  transitionDuration: motionTokens.fasterDuration,
+                  transitionTimingFunction: motionTokens.colorEase,
+                }}
+                hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
+                activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
+                onMouseEnter={() => searchActive.set(idx)}
+                onPress={() => {
+                  selectPage(entry.page);
+                  searchQuery.set("");
+                }}
+              >
+                <IconImage name={entry.icon} size={16} color={colors.textSecondary} />
+                <View style={{ marginLeft: 12 }}>
+                  <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textPrimary }}>{entry.title}</Text>
+                  <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>{`${PAGE_TITLES[entry.page]} · ${entry.caption}`}</Text>
+                </View>
               </View>
+            ))
+          ) : (
+            <View style={{ paddingHorizontal: 14, paddingVertical: 12 }}>
+              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textSecondary }}>未找到匹配的设置项</Text>
             </View>
-          ))}
+          )}
         </View>
       ) : null}
     </View>

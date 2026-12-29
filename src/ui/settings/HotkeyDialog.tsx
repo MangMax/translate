@@ -3,8 +3,6 @@ import { effect } from "nsh";
 import { patchSettings, settings } from "../../settings";
 import { capturingHotkey, hotkeyErrors } from "../../state";
 import { FLUENT_FONT, FluentButton, FluentCard, IconImage, accentColors, colors, motionTokens, radii } from "../common";
-import { icon } from "../icons";
-import { SettingsCardRow } from "./Rows";
 // ---------- Hotkey capture, the PowerToys ShortcutControl way ----------
 
 /** Loose validation of a keystroke: modifiers then one trigger key. */
@@ -81,32 +79,52 @@ export function keystrokeKeys(keystroke: string): string[] {
  * caution fill, caution glyph, 1px caution border. */
 function KeyVisual(props: { keys: string[]; large?: boolean; warning?: boolean }) {
   const warning = props.warning ?? false;
-  const fontSize = props.large ? 16 : 14;
+  const accentStyle = Boolean(props.large) && !warning;
+  const fontSize = props.large ? 16 : 13;
   return (
     <View class="flex-row items-center" style={{ gap: props.large ? 8 : 4 }}>
       {props.keys.map((label) => {
-        // Glyph keys per KeyVisual.xaml.cs Update(): win, shift, enter,
-        // backspace and the arrows render their Segoe Fluent shape, sized
-        // to the presenter's font-size box like the real Viewbox.
         const glyph = GLYPH_KEYS[label.toLowerCase()];
+        const fg = warning
+          ? colors.systemCaution
+          : accentStyle
+            ? colors.textOnAccent
+            : colors.textPrimary;
         return (
           <View
             class="items-center justify-center"
             style={{
-              minWidth: props.large ? undefined : 36,
-              height: props.large ? undefined : 32,
+              minWidth: props.large ? undefined : 32,
+              height: props.large ? undefined : 30,
               paddingHorizontal: props.large ? 20 : 8,
-              paddingVertical: props.large ? 16 : 8,
+              paddingVertical: props.large ? 16 : 5,
               borderRadius: props.large ? radii.overlay : radii.control,
-              backgroundColor: warning ? colors.systemCautionBackground : accentColors().defaultFill,
+              backgroundColor: warning
+                ? colors.systemCautionBackground
+                : accentStyle
+                  ? accentColors().defaultFill
+                  : colors.controlFill,
               borderWidth: 1,
-              borderColor: warning ? colors.systemCaution : colors.controlStrokeOnAccent,
-              borderBottomColor: warning ? colors.systemCaution : colors.controlStrokeOnAccentBottom,
+              borderColor: warning
+                ? colors.systemCaution
+                : accentStyle
+                  ? colors.controlStrokeOnAccent
+                  : colors.controlStroke,
+              borderTopColor: warning
+                ? colors.systemCaution
+                : accentStyle
+                  ? colors.controlStrokeOnAccent
+                  : colors.controlElevationTop,
+              borderBottomColor: warning
+                ? colors.systemCaution
+                : accentStyle
+                  ? colors.controlStrokeOnAccentBottom
+                  : colors.controlElevationBottom,
             }}
           >
             {glyph ? (
               <View class="items-center justify-center" style={{ width: fontSize, height: fontSize }}>
-                <IconImage name={glyph} size={fontSize} color={warning ? colors.systemCaution : colors.textOnAccent} />
+                <IconImage name={glyph} size={fontSize} color={fg} />
               </View>
             ) : (
               <Text
@@ -115,7 +133,7 @@ function KeyVisual(props: { keys: string[]; large?: boolean; warning?: boolean }
                   fontSize,
                   lineHeight: 18,
                   fontWeight: props.large ? "600" : "normal",
-                  color: warning ? colors.systemCaution : colors.textOnAccent,
+                  color: fg,
                 }}
               >
                 {label}
@@ -253,13 +271,45 @@ export function HotkeyCaptureDialog(props: { hotkey: HotkeyId; label: string }) 
           )}
         </View>
         {/* Reset / clear hyperlinks, centered, PowerToys' glyph+text rows. */}
-        <View class="flex-row items-center justify-center" style={{ gap: 12, marginTop: 10 }}>
-          <View role="button" accessibilityLabel="重置" class="flex-row items-center" style={{ gap: 4 }} onPress={() => draft.set(initial)}>
-            <IconImage name="refresh-ccw" size={10} color={colors.textSecondary} />
+        <View class="flex-row items-center justify-center" style={{ gap: 8, marginTop: 10 }}>
+          <View
+            role="button"
+            accessibilityLabel="重置"
+            class="flex-row items-center"
+            style={{
+              gap: 5,
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              borderRadius: radii.control,
+              transitionProperty: "colors",
+              transitionDuration: motionTokens.fasterDuration,
+              transitionTimingFunction: motionTokens.colorEase,
+            }}
+            hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
+            activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
+            onPress={() => draft.set(initial)}
+          >
+            <IconImage name="refresh-ccw" size={11} color={colors.textSecondary} />
             <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>重置</Text>
           </View>
           {draft() ? (
-            <View role="button" accessibilityLabel="清除" class="flex-row items-center" style={{ gap: 4 }} onPress={() => draft.set("")}>
+            <View
+              role="button"
+              accessibilityLabel="清除"
+              class="flex-row items-center"
+              style={{
+                gap: 5,
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: radii.control,
+                transitionProperty: "colors",
+                transitionDuration: motionTokens.fasterDuration,
+                transitionTimingFunction: motionTokens.colorEase,
+              }}
+              hoverStyle={{ backgroundColor: colors.subtleFillSecondary }}
+              activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
+              onPress={() => draft.set("")}
+            >
               <IconImage name="close" size={12} color={colors.textSecondary} />
               <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>清除</Text>
             </View>
@@ -308,6 +358,8 @@ export function HotkeyCaptureDialog(props: { hotkey: HotkeyId; label: string }) 
             // SolidBackgroundFillColorBase — pixel-measured #202020 over
             // the dialog's #2B2B2B on PowerToys' capture dialog.
             backgroundColor: colors.solidBase,
+            borderBottomLeftRadius: radii.overlay - 1,
+            borderBottomRightRadius: radii.overlay - 1,
             paddingHorizontal: 24,
             paddingVertical: 20,
           }}
@@ -363,28 +415,27 @@ function ShortcutControlView(props: { hotkey: HotkeyId; label: string }) {
       ) : (
         <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>未设置</Text>
       )}
-      <View style={{ marginLeft: 8, marginRight: 2 }}>
-        {/* ShortcutControl.xaml EditIcon: 12px glyph in TextFillSecondary. */}
-        <IconImage name="pencil" size={12} color={colors.textSecondary} />
+      <View class="items-center justify-center" style={{ width: 26, height: 26, marginLeft: 4 }}>
+        <IconImage name="pencil" size={13} color={colors.textSecondary} />
       </View>
     </View>
   );
 }
 
-export function HotkeyCard(props: { hotkey: HotkeyId; label: string; description: string; icon?: string; last?: boolean }) {
+export function HotkeyCard(props: { hotkey: HotkeyId; label: string; description: string; icon?: string }) {
   const conflict = () => hotkeyErrors()[props.label];
   return (
     <FluentCard>
-      <View style={{ paddingHorizontal: 16, paddingVertical: 16, minHeight: 68 }}>
+      <View style={{ paddingHorizontal: 16, paddingVertical: 14, minHeight: 66 }}>
         <View class="flex-row items-center">
           {props.icon ? (
-            <View class="items-center justify-center" style={{ width: 20, height: 20, marginRight: 20 }}>
+            <View class="items-center justify-center" style={{ width: 20, height: 20, marginRight: 16 }}>
               <IconImage name={props.icon} size={20} color={colors.textPrimary} />
             </View>
           ) : null}
           <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, paddingRight: 16 }}>
-            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textPrimary }}>{props.label}</Text>
-            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>{props.description}</Text>
+            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textPrimary, lineHeight: 20 }}>{props.label}</Text>
+            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary, marginTop: 2, lineHeight: 16 }}>{props.description}</Text>
           </View>
           <ShortcutControlView hotkey={props.hotkey} label={props.label} />
         </View>

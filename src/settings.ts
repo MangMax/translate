@@ -82,9 +82,7 @@ function webInstance(kind: string, enabled: boolean): ProviderInstance {
 
 const DEFAULT_PROVIDERS: ProviderInstance[] = [
   webInstance("google", true),
-  webInstance("bing", false),
   webInstance("mymemory", true),
-  webInstance("transmart", true),
   webInstance("deepl", false),
   webInstance("baidu", false),
   webInstance("libre", false),
@@ -199,7 +197,7 @@ interface LegacyAi {
 function migrateLegacy(parsed: any): ProviderInstance[] | null {
   const hasLegacy = Array.isArray(parsed.ai) || parsed.services;
   if (!hasLegacy) return null;
-  const chain: string[] = Array.isArray(parsed.chain) ? parsed.chain : ["google", "mymemory", "transmart"];
+  const chain: string[] = Array.isArray(parsed.chain) ? parsed.chain : ["google", "mymemory"];
   const services = parsed.services ?? {};
   const out: ProviderInstance[] = [];
   const push = (kind: string, fields: Record<string, string>) => {
@@ -212,9 +210,7 @@ function migrateLegacy(parsed: any): ProviderInstance[] | null {
     });
   };
   push("google", {});
-  push("bing", {});
   push("mymemory", {});
-  push("transmart", {});
   push("deepl", { apiKey: services.deeplKey ?? "" });
   push("baidu", { appId: services.baiduAppId ?? "", secret: services.baiduSecret ?? "" });
   push("libre", { endpoint: services.libreEndpoint ?? "https://libretranslate.com", apiKey: services.libreKey ?? "" });
@@ -238,11 +234,13 @@ function migrateLegacy(parsed: any): ProviderInstance[] | null {
 }
 
 function normalizeProviders(list: ProviderInstance[]): ProviderInstance[] {
-  return list.map((item) => ({
-    ...item,
-    fields: item.fields ?? {},
-    temperature: typeof item.temperature === "number" ? item.temperature : item.kind === "openai" || item.kind === "anthropic" || item.kind === "gemini" ? 0.3 : undefined,
-  }));
+  return list
+    .filter((item) => item.kind !== "bing" && item.kind !== "transmart")
+    .map((item) => ({
+      ...item,
+      fields: item.fields ?? {},
+      temperature: typeof item.temperature === "number" ? item.temperature : item.kind === "openai" || item.kind === "anthropic" || item.kind === "gemini" ? 0.3 : undefined,
+    }));
 }
 
 export async function decodeSettings(raw: string): Promise<Settings> {

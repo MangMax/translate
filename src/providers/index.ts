@@ -9,14 +9,12 @@ import { createAiProvider } from "./ai";
 import { pluginSchemaOf, schemaOf } from "./catalog";
 import { baiduProvider, deeplProvider, libreProvider } from "./keyed";
 import type { Provider } from "./types";
-import { bingProvider, googleProvider, mymemoryProvider, transmartProvider } from "./web";
+import { googleProvider, mymemoryProvider } from "./web";
 import { createPluginProvider } from "../plugins/runtime";
 
 const builtinsByKind: Record<string, Provider> = {
   google: googleProvider,
-  bing: bingProvider,
   mymemory: mymemoryProvider,
-  transmart: transmartProvider,
   libre: libreProvider,
   deepl: deeplProvider,
   baidu: baiduProvider,
@@ -56,10 +54,6 @@ export function allProviders(): Provider[] {
   return settings()
     .providers.map((instance) => instanceProvider(instance))
     .filter((provider): provider is Provider => Boolean(provider));
-}
-
-export function providerById(id: string): Provider | undefined {
-  return allProviders().find((provider) => provider.id === id);
 }
 
 /** The priority order: enabled, ready instances in array order. Every one

@@ -1,12 +1,12 @@
-import { describe } from "./src/providers/modalities";
-import { decodeSettings } from "./src/settings";
+import { describe } from "../src/providers/modalities";
+import { decodeSettings } from "../src/settings";
 import { test,expect } from "nsh/test";
-import { align, offsetAt, splitSentences } from "./src/core/alignment";
-import { inferCapabilities, readModel, fetchModelList } from "./src/providers/ai";
-import { taskModels, resolveTask, supports, textModel } from "./src/providers/models";
-import { synthesize } from "./src/providers/voice";
-import { DEFAULT_SETTINGS } from "./src/settings";
-const ai={...DEFAULT_SETTINGS.providers[7],enabled:true};
+import { align, offsetAt, splitSentences } from "../src/core/alignment";
+import { inferCapabilities, readModel, fetchModelList } from "../src/providers/ai";
+import { taskModels, resolveTask, supports, textModel } from "../src/providers/models";
+import { synthesize } from "../src/providers/voice";
+import { DEFAULT_SETTINGS } from "../src/settings";
+const ai={...DEFAULT_SETTINGS.providers.find(p => p.kind === "openai")!,enabled:true};
 test("sentence matching keeps duplicates, decimals and Chinese quote boundaries",()=>{
   expect(splitSentences("Dr. John paid 2.5 dollars. Good.").length).toBe(2);
   const rows=align("Try. Try.","“试试。”再试！");

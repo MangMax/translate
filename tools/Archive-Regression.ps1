@@ -4,13 +4,13 @@ param()
 $ErrorActionPreference = 'Stop'
 $project = (Get-Item -LiteralPath (Join-Path $PSScriptRoot '..')).FullName
 $root = Split-Path -Parent $project
-$archive = Join-Path $root '_audit-archive\yiguang-1.1'
+$archive = Join-Path $root '_audit-archive\translate-1.1'
 $groups = [ordered]@{
     'display' = @('dpicheck.py','dpitest.py','t125_edges.py')
     'keyboard' = @('test_hotkey.py','t125_esc.py')
     'controls' = @('t126_audit.py','t126_scan.py','t126_strip.py')
     'reference' = @('pt_verify.py','pt_crossfade_test.py')
-    'visual' = @('cmp-combo-final.png','combo_open_test.png','combo-final2.png','yiguang\combo-final.png','yiguang\combo-pilltest.png','yiguang\r27-framed.png')
+    'visual' = @('cmp-combo-final.png','combo_open_test.png','combo-final2.png','combo-final.png','combo-pilltest.png','r27-framed.png')
 }
 $manifest = foreach ($group in $groups.Keys) {
     $folder = Join-Path $archive $group

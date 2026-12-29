@@ -1,5 +1,5 @@
 import { test, expect } from "nsh/test";
-import { createSmallModel } from "./src/core/ocrModels";
+import { createSmallModel } from "../src/core/ocrModels";
 
 function fixture(installed = false) {
   const calls = { downloads: 0, activations: 0, cancels: 0 };

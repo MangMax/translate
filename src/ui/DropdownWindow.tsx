@@ -15,7 +15,7 @@ import { revealOffset } from "./controls/dropdownLayout";
 import { Window } from "nsh/desktop";
 import { dropdownHighlight, dropdownLastBlurClose, dropdownRequest, type DropdownSpec } from "../state";
 import { FLUENT_FONT, accentColors, colors, radii } from "./fluent";
-import { motionTokens } from "./common";
+import { fluentTooltip, motionTokens } from "./common";
 
 /** Transparent air around the pane so its drawn shadow survives: the
  * window-sized system shadow does not apply to a transparent frameless
@@ -166,7 +166,7 @@ function DropdownRow(props: {
       role="option"
       accessibilityState={{ selected: props.selected, disabled: Boolean(props.item.disabled) }}
       accessibilityLabel={props.item.capability ? props.item.title+"，"+describe(props.item.capability) : props.item.title}
-      tooltip={props.item.capability ? props.item.title+" · "+describe(props.item.capability) : props.item.title.length > 24 ? props.item.title : undefined}
+      tooltip={fluentTooltip(props.item.capability ? props.item.title+" · "+describe(props.item.capability) : props.item.title.length > 24 ? props.item.title : undefined)}
       onPress={props.item.disabled ? undefined : () => {
         props.onChoose();
       }}

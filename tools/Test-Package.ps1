@@ -19,7 +19,7 @@ try {
     $files = @($zip.Entries | Where-Object { $_.Name })
     $expected = @("$name/$name.exe", "$name/nsh/app.json", "$name/nsh/bundle.nshc", "$name/nsh/icon.ico")
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\ext\ocr-worker\models.json') | ConvertFrom-Json
-    $expected += "$name/ocr/yiguang-ocr.exe"
+    $expected += "$name/ocr/translate-ocr.exe"
     $bundled = @($manifest | Where-Object { $_.name -like '*_tiny.onnx' })
     if ($bundled.Count -ne 2 -or ($files | Where-Object { $_.Name -like '*_small.onnx' })) {
         throw 'The package must only ship the Tiny detector and recognizer'

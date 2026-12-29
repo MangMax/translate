@@ -3,7 +3,7 @@
 // the pieces that decide whether "https://deepseek.com" in the icon field
 // shows the whale or the letter tile.
 import { expect, test } from "nsh/test";
-import { faviconHostChain, looksLikeImageUrl, pngBytesOfIconFile, resolveFavicon } from "./src/ui/providerIcons";
+import { faviconHostChain, looksLikeImageUrl, pngBytesOfIconFile, resolveFavicon } from "../src/ui/providerIcons";
 
 test("image-link detection separates direct links from site addresses", () => {
   // Direct image links — extension-bearing or extension-less CDN paths.

@@ -17,7 +17,7 @@ const CHECKSUM: &str = "Small 文件校验失败，请重新下载";
 pub fn cache() -> Result<PathBuf,String> {
     let root = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
         .filter(|p| p.is_absolute()).ok_or(DISK)?;
-    Ok(root.join("com.yiguang.app/ocr/ppocrv6-small-463ea9f"))
+    Ok(root.join("com.translate.app/ocr/ppocrv6-small-463ea9f"))
 }
 
 struct Model {
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn rejected_download_preserves_verified_file_and_cleans_partial_data() {
-        let dir = std::env::temp_dir().join(format!("yiguang-model-test-{}",std::process::id()));
+        let dir = std::env::temp_dir().join(format!("translate-model-test-{}",std::process::id()));
         fs::create_dir(&dir).unwrap();
         let model = Model {name:"example.onnx".into(),url:String::new(),size:4,hash:hex(&Sha256::digest(b"test"))};
         let path = dir.join(&model.name);

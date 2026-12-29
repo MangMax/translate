@@ -63,9 +63,3 @@ export async function readJson(providerId: string, response: Response): Promise<
     throw new TranslateError(providerId, `响应不是 JSON: ${text.slice(0, 120)}`);
   }
 }
-
-export function requireOk(providerId: string, response: Response): void {
-  if (!response.ok) {
-    throw new TranslateError(providerId, `HTTP ${response.status}`);
-  }
-}

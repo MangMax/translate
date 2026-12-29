@@ -1,4 +1,4 @@
-//! 译光 native extension: system integration that TSX cannot reach —
+//! 翻译 native extension: system integration that TSX cannot reach —
 //! simulated Ctrl+C for selection translation, screen capture and crop,
 //! Windows OCR, and the cursor position in physical pixels. Every function
 //! returns a JSON string so the TSX boundary stays small and typed.
@@ -118,12 +118,18 @@ impl Sys {
     pub async fn small_ocr_ready() -> Result<bool, String> {
         blocking(ocr_models::ready).await.map_err(|e| e.to_string())
     }
+
+    /// Downloads and SHA-256 verifies the optional PP-OCRv6 Small models into local cache.
     pub async fn install_small_ocr() -> Result<(), String> {
         blocking(ocr_models::install).await.map_err(|e| e.to_string())?
     }
+
+    /// Returns the current Small model download progress percentage (0..=100).
     pub fn small_ocr_progress() -> u32 {
         ocr_models::progress()
     }
+
+    /// Requests cancellation of an in-flight Small model download.
     pub fn cancel_small_ocr() {
         ocr_models::cancel()
     }
@@ -219,7 +225,7 @@ impl Sys {
         .map_err(|e| e.to_string())?
     }
 
-    /// Lists a directory's `.ygtplugin.js` files with their contents in one
+    /// Lists a directory's `.plugin.js` files with their contents in one
     /// round trip: `{"files":[{"name","path","content"|"error"}…]}`.
     pub async fn list_plugins(dir: String) -> Result<String, String> {
         blocking(move || plugins::list_plugins_impl(&dir))
@@ -285,7 +291,7 @@ mod tests {
 
     #[test]
     fn shot_file_is_released() {
-        let path = std::env::temp_dir().join(format!("yiguang-test-{}.bmp",std::process::id()));
+        let path = std::env::temp_dir().join(format!("translate-test-{}.bmp",std::process::id()));
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create_new(true);
         #[cfg(windows)]

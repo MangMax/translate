@@ -1,18 +1,12 @@
 import { Image, Text, View } from "nsh";
+import { Tooltip } from "nsh/base";
 import { FLUENT_FONT, accentColors, colors, radii } from "../fluent";
 import { icon } from "../icons";
 
 /** WinUI's control-level motion, shared so every control agrees. Durations
  * and the easing are the exact XAML theme values: fast animations run 83ms
- * (ControlFasterAnimationDuration), the control states 167ms (fast), the
- * standard curve is fast-out-slow-in = cubic-bezier(0,0,0,1)
- * (ControlFastOutSlowInKeySpline). */
+ * (ControlFasterAnimationDuration), normal 250ms, fast-out-slow-in curve. */
 export const motionTokens = {
-  // Brush feedback cross-fades: the ONLY brush transition in the whole
-  // WinUI theme is Button's ContentPresenter.BackgroundTransition at 83ms
-  // (Button_themeresources.xaml line 174) — every other control snaps its
-  // state brushes discretely. We keep the button-style 83ms fade on all
-  // hover surfaces; anything longer reads as lag against the real thing.
   colorDuration: 83,
   fasterDuration: 83,
   normalDuration: 250,
@@ -32,6 +26,37 @@ export function IconImage(props: { name: string; size?: number; color?: string }
   return <Image src={icon(props.name, props.color ?? colors.textPrimary)} style={{ width: size, height: size }} />;
 }
 
+/** WinUI 3 ToolTip element (ToolTip_themeresources.xaml): 12px Segoe UI,
+ * padding 9,6,9,8, 4px ControlCornerRadius, flyout fill + 1px flyout stroke.
+ * NSH 0.11+ requires a Tooltip element for `tooltip` props instead of raw strings. */
+export function fluentTooltip(text?: string) {
+  if (!text) return undefined;
+  return (
+    <Tooltip
+      delay={450}
+      style={{
+        maxWidth: 320,
+        paddingLeft: 9,
+        paddingRight: 9,
+        paddingTop: 6,
+        paddingBottom: 7,
+        borderRadius: radii.control,
+        borderWidth: 1,
+        borderColor: colors.flyoutStroke,
+        backgroundColor: colors.flyoutFill,
+        boxShadow: [
+          { x: 0, y: 4, blur: 12, color: "rgba(0,0,0,0.22)" },
+          { x: 0, y: 1, blur: 3, color: "rgba(0,0,0,0.14)" },
+        ],
+      }}
+    >
+      <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, lineHeight: 16, color: colors.textPrimary }}>
+        {text}
+      </Text>
+    </Tooltip>
+  );
+}
+
 /** WinUI button heights and metrics. */
 export const metrics = {
   controlHeight: 32,
@@ -40,66 +65,113 @@ export const metrics = {
   fontCaption: 12,
 };
 
-/** A standard WinUI button: 32px tall, 4px radius, XAML padding 8,4,8,5.
- * The border approximates ControlElevationBorderBrush — a vertical gradient
- * from the brighter secondary stroke at the top to the default stroke at the
- * bottom — with per-edge colors; pressed state flattens to the default
- * stroke all around, exactly like XAML's pressed border switch. State
- * changes are plain color cross-fades: WinUI 3 has no press scaling. */
+/** A standard WinUI 3 Button: 32px tall, 4px ControlCornerRadius, XAML
+ * ControlElevationBorderBrush (top highlight in dark, bottom shadow in light),
+ * flattened border on press. Supports accent, subtle, destructive and leading icon. */
 export function FluentButton(props: {
   label: string;
   onPress: () => void;
   accent?: boolean;
+  subtle?: boolean;
+  destructive?: boolean;
+  icon?: string;
   disabled?: boolean;
   accessibilityLabel?: string;
+  tooltip?: string;
   small?: boolean;
 }) {
   const border = props.accent
     ? {
-        // AccentControlElevationBorderBrush: light on top, dark underneath.
         borderColor: colors.controlStrokeOnAccent,
         borderBottomColor: colors.controlStrokeOnAccentBottom,
       }
-    : {
-        borderColor: colors.controlStroke,
-        borderTopColor: colors.controlStrokeSecondary,
-      };
+    : props.subtle
+      ? {
+          borderColor: "transparent",
+          borderTopColor: "transparent",
+          borderBottomColor: "transparent",
+        }
+      : props.destructive
+        ? {
+            borderColor: colors.destructiveStroke,
+            borderTopColor: colors.destructiveStroke,
+            borderBottomColor: colors.destructiveStroke,
+          }
+        : {
+            borderColor: colors.controlStroke,
+            borderTopColor: colors.controlElevationTop,
+            borderBottomColor: colors.controlElevationBottom,
+          };
+
+  const bgRest = props.accent
+    ? accentColors().defaultFill
+    : props.subtle
+      ? "transparent"
+      : props.destructive
+        ? colors.destructiveFill
+        : colors.controlFill;
+
+  const bgHover = props.accent
+    ? accentColors().hoverFill
+    : props.subtle
+      ? colors.subtleFillSecondary
+      : props.destructive
+        ? colors.destructiveFillHover
+        : colors.controlFillHover;
+
+  const bgPressed = props.accent
+    ? accentColors().pressedFill
+    : props.subtle
+      ? colors.subtleFillTertiary
+      : props.destructive
+        ? colors.destructiveFillPressed
+        : colors.controlFillPressed;
+
+  const fg = props.disabled
+    ? colors.textDisabled
+    : props.accent
+      ? colors.textOnAccent
+      : props.destructive
+        ? colors.systemError
+        : colors.textPrimary;
+
   return (
     <View
       role="button"
+      tooltip={fluentTooltip(props.tooltip)}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       accessibilityState={{ disabled: props.disabled ?? false }}
       onPress={props.disabled ? undefined : props.onPress}
-      class="items-center justify-center"
+      class="flex-row items-center justify-center"
       style={[{
         height: props.small ? 28 : metrics.controlHeight,
-        paddingHorizontal: 8,
+        paddingHorizontal: props.small ? 10 : 12,
         paddingTop: 4,
         paddingBottom: 5,
+        gap: 6,
         borderRadius: radii.control,
-        backgroundColor: props.accent ? accentColors().defaultFill : colors.controlFill,
+        backgroundColor: bgRest,
         borderWidth: 1,
         ...border,
       }, COLOR_TRANSITION]}
-      hoverStyle={{
-        backgroundColor: props.accent ? accentColors().hoverFill : colors.controlFillHover,
-      }}
-      activeStyle={{
-        backgroundColor: props.accent ? accentColors().pressedFill : colors.controlFillPressed,
-        borderColor: colors.controlStroke,
-        borderTopColor: colors.controlStroke,
-        borderLeftColor: colors.controlStroke,
-        borderRightColor: colors.controlStroke,
-        borderBottomColor: props.accent ? "transparent" : colors.controlStroke,
+      hoverStyle={props.disabled ? undefined : { backgroundColor: bgHover }}
+      activeStyle={props.disabled ? undefined : {
+        backgroundColor: bgPressed,
+        borderColor: props.subtle ? "transparent" : props.destructive ? colors.destructiveStroke : colors.controlStroke,
+        borderTopColor: props.subtle ? "transparent" : props.destructive ? colors.destructiveStroke : colors.controlStroke,
+        borderLeftColor: props.subtle ? "transparent" : props.destructive ? colors.destructiveStroke : colors.controlStroke,
+        borderRightColor: props.subtle ? "transparent" : props.destructive ? colors.destructiveStroke : colors.controlStroke,
+        borderBottomColor: props.accent || props.subtle ? "transparent" : props.destructive ? colors.destructiveStroke : colors.controlStroke,
       }}
       focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}
       disabledStyle={{ backgroundColor: colors.controlFillDisabled }}
     >
+      {props.icon ? <IconImage name={props.icon} size={props.small ? 13 : 14} color={fg} /> : null}
       <Text
         style={{
           fontFamily: FLUENT_FONT,
-          fontSize: metrics.fontBody,
-          color: props.disabled ? colors.textDisabled : props.accent ? colors.textOnAccent : colors.textPrimary,
+          fontSize: props.small ? 12.5 : metrics.fontBody,
+          color: fg,
         }}
       >
         {props.label}
@@ -119,6 +191,7 @@ export function IconButton(props: {
   box?: number;
   color?: string;
   active?: boolean;
+  disabled?: boolean;
   accessibilityLabel?: string;
   /** Caption-strip compactness: 28px tall so the hit target stays inside
    * a 36px hidden title bar (the default 32 overflows it). */
@@ -128,22 +201,23 @@ export function IconButton(props: {
   return (
     <View
       role="button"
-      tooltip={props.tooltip}
+      tooltip={fluentTooltip(props.tooltip)}
       accessibilityLabel={props.accessibilityLabel ?? props.name}
-      accessibilityState={props.active ? { pressed: true } : undefined}
-      onPress={props.onPress}
+      accessibilityState={{ ...(props.active ? { pressed: true } : {}), ...(props.disabled ? { disabled: true } : {}) }}
+      onPress={props.disabled ? undefined : props.onPress}
       class="items-center justify-center"
       style={[{
         width: box,
         height: box,
         borderRadius: radii.control,
         backgroundColor: props.active ? colors.subtleHover : "transparent",
+        opacity: props.disabled ? 0.4 : 1,
       }, COLOR_TRANSITION]}
-      hoverStyle={{ backgroundColor: colors.subtleHover }}
-      activeStyle={{ backgroundColor: colors.subtlePressed }}
+      hoverStyle={props.disabled ? undefined : { backgroundColor: colors.subtleHover }}
+      activeStyle={props.disabled ? undefined : { backgroundColor: colors.subtlePressed }}
       focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}
     >
-      <IconImage name={props.name} size={props.size ?? 16} color={props.color ?? (props.active ? accentColors().text : colors.textPrimary)} />
+      <IconImage name={props.name} size={props.size ?? 16} color={props.disabled ? colors.textDisabled : (props.color ?? (props.active ? accentColors().text : colors.textPrimary))} />
     </View>
   );
 }

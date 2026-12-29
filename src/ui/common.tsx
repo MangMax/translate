@@ -2,13 +2,9 @@
 // with the Fluent state model (rest/hover/pressed/disabled), the toggle
 // switch, combo-box-style pickers and settings cards. State styles are
 // native (`hoverStyle`/`activeStyle`), so the interaction needs no JS.
-import { Animated, Easing, Image, Text, View, createAnimatedValue, createMotion, effect, signal } from "nsh";
+import { Easing, Image, Text, View, createAnimatedValue, createMotion, effect, signal } from "nsh";
 import { Input } from "nsh/base";
-import { Window, currentWindow, displays } from "nsh/desktop";
-import { LANGUAGES, languageName } from "../languages";
-import { dropdownLastBlurClose, dropdownRequest, type DropdownItem } from "../state";
 import { FLUENT_FONT, accentColors, colors, radii } from "./fluent";
-import { icon } from "./icons";
 
 export { colors, radii, accentColors, FLUENT_FONT };
 
@@ -152,14 +148,6 @@ export function ExpanderChevron(props: { up: () => boolean; hovered: () => boole
   );
 }
 
-export function SectionLabel(props: { text: string }) {
-  return (
-    <Text style={{ fontFamily: FLUENT_FONT, fontSize: 16, fontWeight: "600", color: colors.textPrimary, marginBottom: 8 }}>
-      {props.text}
-    </Text>
-  );
-}
-
 /** WinUI's ProgressRing, miniaturized: a three-quarter accent arc spinning
  * at a steady linear cadence. Sized for inline use — inside a channel
  * card's header it says "this one is still working" without a word. */
@@ -244,6 +232,66 @@ export function FluentProgressBar() {
   );
 }
 
+/** WinUI 3 InfoBar (InfoBar_themeresources.xaml): 4px ControlCornerRadius,
+ * 1px CardStrokeColorDefault border, exact severity background fill, and
+ * 16px severity glyph. Replaces ad-hoc colored text warnings everywhere. */
+export function FluentInfoBar(props: {
+  severity: "info" | "warning" | "error" | "success";
+  title?: string;
+  message: string;
+  action?: any;
+  compact?: boolean;
+  style?: any;
+}) {
+  const palette = () => {
+    switch (props.severity) {
+      case "error":
+        return { bg: colors.systemErrorBackground, icon: "error-circle", fg: colors.systemError };
+      case "warning":
+        return { bg: colors.systemCautionBackground, icon: "warning", fg: colors.systemCaution };
+      case "success":
+        return { bg: colors.systemSuccessBackground, icon: "check-circle", fg: colors.systemSuccess };
+      default:
+        return { bg: colors.systemAttentionBackground, icon: "info-circle", fg: accentColors().text };
+    }
+  };
+  const p = palette();
+  return (
+    <View
+      role={props.severity === "error" || props.severity === "warning" ? "alert" : "status"}
+      class="flex-row items-center"
+      style={[
+        {
+          minHeight: props.compact ? 38 : 46,
+          paddingHorizontal: props.compact ? 12 : 16,
+          paddingVertical: props.compact ? 8 : 11,
+          gap: 12,
+          borderRadius: radii.control,
+          borderWidth: 1,
+          borderColor: colors.cardStroke,
+          backgroundColor: p.bg,
+        },
+        props.style,
+      ]}
+    >
+      <View class="items-center justify-center" style={{ width: 16, height: 16 }}>
+        <IconImage name={p.icon} size={16} color={p.fg} />
+      </View>
+      <View class="flex-1" style={{ minWidth: 0 }}>
+        {props.title ? (
+          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, fontWeight: "600", color: colors.textPrimary, lineHeight: 18 }}>
+            {props.title}
+          </Text>
+        ) : null}
+        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12.5, color: props.title ? colors.textSecondary : colors.textPrimary, lineHeight: 18, marginTop: props.title ? 2 : 0 }}>
+          {props.message}
+        </Text>
+      </View>
+      {props.action ?? null}
+    </View>
+  );
+}
+
 /** A WinUI TextBox, exact to the XAML: rest fill ControlFillColorDefault,
  * elevation border with the distinctive strong bottom edge
  * (ControlStrongStrokeColorDefault) — one pixel tall at rest
@@ -251,12 +299,13 @@ export function FluentProgressBar() {
  * thickens to 1,1,1,2), placeholder in TextFillColorSecondary, padding
  * 10,5,6,6 and the 14px control font. Pointer-over lifts the fill to
  * ControlFillColorSecondary (TextBox_themeresources.xaml line 24).
- * Focused: the fill darkens to ControlFillColorInputActive and the bottom
- * edge becomes the 2px SystemAccentColorLight2 line. */
+ * Focused: the fill shifts to ControlFillColorInputActive and the bottom
+ * edge becomes the 2px Accent line. */
 export function FluentTextBox(props: {
   value: () => string;
   onChange: (value: string) => void;
   placeholder?: string;
+  accessibilityLabel?: string;
   masked?: boolean;
   width?: number;
   multiline?: boolean;
@@ -273,6 +322,7 @@ export function FluentTextBox(props: {
     <Input
       value={props.value()}
       placeholder={props.placeholder ?? ""}
+      accessibilityLabel={props.accessibilityLabel ?? (props.placeholder || undefined)}
       masked={props.masked ?? false}
       multiline={props.multiline ?? false}
       autoCorrect={false}
@@ -287,7 +337,7 @@ export function FluentTextBox(props: {
         lineHeight: props.multiline ? 20 : undefined,
         fontFamily: FLUENT_FONT,
         paddingLeft: 10,
-        paddingRight: props.paddingRight ?? 6,
+        paddingRight: props.paddingRight ?? 8,
         paddingTop: props.multiline ? 8 : 5,
         paddingBottom: props.multiline ? 8 : 6,
         color: colors.textPrimary,
@@ -300,7 +350,7 @@ export function FluentTextBox(props: {
         borderBottomColor: props.invalid ? colors.systemError : colors.controlStrokeStrong,
       }}
       hoverStyle={{
-        backgroundColor: "rgba(255,255,255,0.082)",
+        backgroundColor: colors.controlFillHover,
       }}
       focusStyle={{
         backgroundColor: colors.controlInputActive,

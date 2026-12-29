@@ -3,8 +3,7 @@ import { createAnimatedValue, effect } from "nsh";
 import { CHANNEL_CATALOG, schemaOf } from "../../providers/catalog";
 import { inspectPlugin, installPluginSource } from "../../plugins/runtime";
 import { addProviderInstance, settings } from "../../settings";
-import { FLUENT_FONT, FluentButton, IconImage, accentColors, colors, radii } from "../common";
-import { icon } from "../icons";
+import { FLUENT_FONT, FluentButton, FluentInfoBar, IconImage, accentColors, colors, radii } from "../common";
 import { ProviderIcon } from "../providerIcons";
 
 /** One kind row of the picker: brand icon, name and hint, with the subtle
@@ -76,7 +75,7 @@ function pickChannelKind(kind: string) {
 }
 
 /** Reads a plugin package with the native picker: a .js (optionally
- * .ygtplugin.js) source file, small by construction — hooks and a manifest
+ * .plugin.js) source file, small by construction — hooks and a manifest
  * never weigh more than a few kilobytes. */
 async function pickPluginSource(): Promise<string | null | undefined> {
   try {
@@ -301,30 +300,14 @@ export function AddChannelDialogContent() {
       <View style={{ marginTop: 12, paddingHorizontal: 8 }}>
         {typeRow("zap", "AI 渠道", "配置接口、密钥与模型", () => navigate("ai"), () => false)}
         <View style={{ height: 1, marginHorizontal: 16, backgroundColor: colors.dividerStroke }} />
-        {typeRow("puzzle", pendingPlugin() ? "确认安装" : "安装插件", ".ygtplugin.js 插件包", () => void installPlugin(), installing)}
+        {typeRow("puzzle", pendingPlugin() ? "确认安装" : "安装插件", ".plugin.js 插件包", () => void installPlugin(), installing)}
         {installError() ? (
-          /* A failure is not whispered in red text: XAML's InfoBar is
-             a bordered severity surface — the error background tint,
-             the severity glyph, the message — so it reads as state,
-             not as a stray caption. */
-          <View
-            class="flex-row items-center"
-            style={{
-              marginTop: 6,
-              marginBottom: 4,
-              marginHorizontal: 12,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              borderRadius: radii.control,
-              backgroundColor: "rgba(68,35,38,0.75)",
-              borderWidth: 1,
-              borderColor: "rgba(255,153,164,0.25)",
-              gap: 8,
-            }}
-          >
-            <IconImage name="warning" size={14} color={colors.systemError} />
-            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.systemError, flexShrink: 1, lineHeight: 16 }}>{installError()}</Text>
-          </View>
+          <FluentInfoBar
+            compact
+            severity={pendingPlugin() ? "warning" : "error"}
+            message={installError()}
+            style={{ marginTop: 6, marginBottom: 4, marginHorizontal: 12 }}
+          />
         ) : null}
         <View style={{ height: 8 }} />
       </View>
@@ -413,8 +396,22 @@ export function AddChannelDialogContent() {
             </View>
           ) : null}
         </View>
-        <View class="flex-row items-center" style={{ paddingHorizontal: 24, paddingVertical: 14, borderTopWidth: 1, borderTopColor: colors.dividerStroke, justifyContent: "flex-end" }}>
-          <FluentButton label="取消" accessibilityLabel="取消" onPress={() => closeDialog()} />
+        <View
+          class="flex-row items-center"
+          style={{
+            paddingHorizontal: 24,
+            paddingVertical: 18,
+            borderTopWidth: 1,
+            borderTopColor: colors.cardStroke,
+            backgroundColor: colors.solidBase,
+            borderBottomLeftRadius: radii.overlay - 1,
+            borderBottomRightRadius: radii.overlay - 1,
+            justifyContent: "flex-end",
+          }}
+        >
+          <View style={{ minWidth: 112 }}>
+            <FluentButton label="取消" accessibilityLabel="取消" onPress={() => closeDialog()} />
+          </View>
         </View>
       </View>
     </View>

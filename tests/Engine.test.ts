@@ -1,10 +1,10 @@
 import {expect,test} from "nsh/test";
-import {translate} from "./src/engine";
-import {clearCache} from "./src/core/cache";
-import {detectScript} from "./src/languages";
-import {DEFAULT_SETTINGS,saveSettings} from "./src/settings";
-import type {Provider} from "./src/providers/types";
-import {requestOnce} from "./src/core/scheduler";
+import {translate} from "../src/engine";
+import {clearCache} from "../src/core/cache";
+import {detectScript} from "../src/languages";
+import {DEFAULT_SETTINGS,saveSettings} from "../src/settings";
+import type {Provider} from "../src/providers/types";
+import {requestOnce} from "../src/core/scheduler";
 const pause = (ms=30) => new Promise(resolve=>setTimeout(resolve,ms));
 function provider(id:string, run:Provider["translate"]):Provider {
   return {id,name:id,hint:"",ready:()=>true,translate:run};

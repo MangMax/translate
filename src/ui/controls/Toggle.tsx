@@ -192,7 +192,9 @@ export function FluentToggle(props: { value: () => boolean; onChange: (value: bo
           width: 40,
           height: 20,
           position: "relative",
+          borderRadius: 10,
         }}
+        focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}
         onPressDown={() => {
           // Press-in: Width 17 / Height 14 keyframes on
           // ControlFasterAnimationDuration with the fast-out-slow-in
@@ -217,7 +219,7 @@ export function FluentToggle(props: { value: () => boolean; onChange: (value: bo
       >
         {/* XAML OuterBorder: the OFF pill — ControlAltFillColorSecondary
             fill ringed by ControlStrongStroke, with the hover/pressed alt
-            fill ramp from Common_themeresources. */}
+            fill ramp from Common_themeresources (theme-reactive for Dark & Light). */}
         <View
           style={[{
             position: "absolute",
@@ -230,7 +232,8 @@ export function FluentToggle(props: { value: () => boolean; onChange: (value: bo
             borderWidth: 1,
             borderColor: colors.controlStrongFill,
           }, COLOR_TRANSITION]}
-          class="hover:bg-[rgba(255,255,255,0.043)] active:bg-[rgba(255,255,255,0.071)]"
+          hoverStyle={{ backgroundColor: colors.controlAltFillHover }}
+          activeStyle={{ backgroundColor: colors.controlAltFillPressed }}
         />
         {/* XAML SwitchKnobBounds: the accent pill fading in on the 83ms
             linear keyframes. */}
@@ -246,10 +249,8 @@ export function FluentToggle(props: { value: () => boolean; onChange: (value: bo
             opacity: accentOpacity,
           }}
         />
-        {/* The XAML knob fill is TextFillColorSecondary — rgba(255,255,255,
-            0.773) compositing over the dark track to RGB ~206; pre-blended
-            because the capsule pieces overlap by construction. */}
-        {renderKnob(off, "#cececf")}
+        {/* Theme-adaptive pre-blended knob fill: #CECECF in dark, #5C5C5C in light. */}
+        {renderKnob(off, colors.toggleOffKnob)}
         {renderKnob(on, colors.textOnAccent)}
       </View>
     </View>

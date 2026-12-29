@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { displayArea, dropdownLayout, revealOffset } from "./src/ui/controls/dropdownLayout";
+import { displayArea, dropdownLayout, revealOffset } from "../src/ui/controls/dropdownLayout";
 
 const area = {origin:{x:0,y:0},size:{width:1600,height:1060}};
 const owner = {origin:{x:120,y:344},size:{width:1100,height:700}};

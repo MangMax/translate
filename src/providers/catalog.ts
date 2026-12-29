@@ -70,7 +70,7 @@ export interface PluginRecipe {
 export interface PluginSchema extends ChannelSchema {
   recipe: PluginRecipe;
   hooks: string[];
-  /** Absolute path of the installed .ygtplugin.js file. */
+  /** Absolute path of the installed .plugin.js file. */
   pluginPath: string;
 }
 
@@ -86,31 +86,11 @@ export const CHANNEL_CATALOG: ChannelSchema[] = [
     worksKeyless: true,
   },
   {
-    kind: "bing",
-    kindName: "微软必应翻译",
-    hint: "网页接口（部分地区已失效，仅备用）",
-    type: "web",
-    website: "https://www.bing.com/translator",
-    fields: [],
-    deletable: false,
-    worksKeyless: true,
-  },
-  {
     kind: "mymemory",
     kindName: "MyMemory",
     hint: "免费接口，每日限额",
     type: "web",
     website: "https://mymemory.translated.net",
-    fields: [],
-    deletable: false,
-    worksKeyless: true,
-  },
-  {
-    kind: "transmart",
-    kindName: "腾讯交互翻译",
-    hint: "免费网页接口，无需密钥",
-    type: "web",
-    website: "https://transmart.qq.com",
     fields: [],
     deletable: false,
     worksKeyless: true,
@@ -218,10 +198,6 @@ export function unregisterPluginSchema(kind: string): void {
 
 export function pluginSchemaOf(kind: string): PluginSchema | undefined {
   return pluginSchemas.get(kind);
-}
-
-export function allPluginSchemas(): PluginSchema[] {
-  return [...pluginSchemas.values()];
 }
 
 export function schemaOf(kind: string): ChannelSchema | undefined {

@@ -1,5 +1,6 @@
 import { Image, Text, View } from "nsh";
 import { colors } from "./fluent";
+import { fluentTooltip } from "./controls/Buttons";
 import { describe, type CapabilityBadge } from "../providers/modalities";
 
 // Draw glyphs at a uniform optical size. The parent provides a single spoken
@@ -22,7 +23,7 @@ function glyph(key:string) {
 export function ModelBadges(props:{info:CapabilityBadge; embedded?:boolean}) {
   const items=()=>props.info.evidence==="unknown" ? ["unknown"] :
     [...props.info.inputModalities,"arrow",...(props.info.unreportedOutput?["unknown"]:props.info.outputModalities)];
-  return <View class="flex-row items-center" style={{gap:5}} tooltip={describe(props.info)}
+  return <View class="flex-row items-center" style={{gap:5}} tooltip={fluentTooltip(describe(props.info))}
     accessible={!props.embedded} accessibilityElementsHidden={!!props.embedded} accessibilityLabel={describe(props.info)}>
     {items().map(key=><Image accessible={false} src={glyph(key)} style={{width:16,height:16}}/>)}
     <If when={props.info.evidence==="inferred"}><Text style={{color:colors.textSecondary,fontSize:11}}>推测</Text></If>

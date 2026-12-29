@@ -6,7 +6,12 @@ $previous = $env:RUSTUP_HOME
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     $base = (New-Item -ItemType Directory -Force .nsh).FullName
-    $env:RUSTUP_HOME = Join-Path $base 'ocr-toolchain'
+    # MSVC link.exe hits MAX_PATH (260) on rustlib/*.rlib when the repo lives under a deep path (e.g. git worktrees).
+    $tcRoot = Join-Path $base 'ocr-toolchain'
+    if ($tcRoot.Length -gt 85 -and $env:LOCALAPPDATA) {
+        $tcRoot = Join-Path $env:LOCALAPPDATA 'translate-ocr-tc'
+    }
+    $env:RUSTUP_HOME = $tcRoot
     $toolchain = 'nightly-2026-09-08'
     $rev = '3a9d9215c132d5a9f9a0232e7f8fec659e7dd5a3'
     $lib = ".nsh/ocr-src/simd-paddle-ocr-rs-$rev"
@@ -29,7 +34,7 @@ try {
     }
     cargo "+$toolchain" build --locked --release --manifest-path ext/ocr-worker/Cargo.toml
     if ($LASTEXITCODE) {throw 'OCR compilation failed'}
-    Copy-Item -LiteralPath ext/ocr-worker/target/release/yiguang-ocr.exe -Destination .nsh/ocr/ -Force
+    Copy-Item -LiteralPath ext/ocr-worker/target/release/translate-ocr.exe -Destination .nsh/ocr/ -Force
     New-Item -ItemType Directory -Force .nsh/ocr/licenses | Out-Null
     Copy-Item -Path "$lib/licenses/*","$lib/LICENSE","$lib/NOTICE","ext/ocr-worker/models.txt" -Destination .nsh/ocr/licenses -Force
 } finally {

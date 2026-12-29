@@ -71,7 +71,7 @@ elif sys.argv[1]=="score":
     score("Windows",windows[:len(CASES)])
     score("Windows-crop",windows[len(CASES):])
     for name in ["tiny","small"]:
-        proc=subprocess.Popen([str(WORK/"yiguang-ocr.exe"),name],cwd=WORK,stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+        proc=subprocess.Popen([str(WORK/"translate-ocr.exe"),name],cwd=WORK,stdin=subprocess.PIPE,stdout=subprocess.PIPE)
         def read(sample):
             start=time.perf_counter()
             proc.stdin.write((sample+"\n").encode())

@@ -1,7 +1,7 @@
 import { channelFetch } from "../core/network";
 // The plugin runtime: user-installed translation channels, magpie-style.
 //
-// A plugin is one `.ygtplugin.js` ES module in the app's plugins directory.
+// A plugin is one `.plugin.js` ES module in the app's plugins directory.
 // Its `manifest` declares everything declaratively — name, icon site,
 // configuration fields, and the HTTP recipe — and two optional hooks
 // (`transformRequest` / `transformResponse`) reshape what the recipe
@@ -53,15 +53,15 @@ export async function pluginsDir(): Promise<string> {
   const home = os.homedir();
   const platform = os.platform();
   if (platform === "windows") {
-    return `${home}/AppData/Roaming/com.yiguang.app/plugins`;
+    return `${home}/AppData/Roaming/com.translate.app/plugins`;
   }
   if (platform === "macos") {
-    return `${home}/Library/Application Support/com.yiguang.app/plugins`;
+    return `${home}/Library/Application Support/com.translate.app/plugins`;
   }
-  return `${home}/.config/com.yiguang.app/plugins`;
+  return `${home}/.config/com.translate.app/plugins`;
 }
 
-const PLUGIN_SUFFIX = ".ygtplugin.js";
+const PLUGIN_SUFFIX = ".plugin.js";
 
 // Plugin file IO goes through the native bridge, not TSX fs: the fs
 // module is capability-gated in ways a packaged standalone app provably

@@ -20,7 +20,7 @@ import { screenshotTranslate } from "../flows";
 import { dropdownRequest, NO_SELECTION, transNotice, transPinned, transPlacement, transSeed, settingsOpen } from "../state";
 import { closeDropdown, useDropdownKeys } from "./DropdownWindow";
 import { TranslatePanel } from "./TranslatePanel";
-import { FLUENT_FONT, FluentButton, IconButton, IconImage, colors } from "./common";
+import { FLUENT_FONT, FluentButton, IconButton, IconImage, colors, radii } from "./common";
 
 /** Whether the shell has ever been born: the first birth is the app's
  * startup, which primes it hidden so hotkeys always re-show a live shell. */
@@ -287,58 +287,113 @@ export function TranslateWindowContent() {
       if (watchdog) clearTimeout(watchdog);
     };
   }));
+  const captionInset = () => Math.max(138, (win.titleBar?.().right ?? 0) + 4);
+  const statusBadge = () => settings().localOnly
+    ? { icon: "shield", label: "纯本地" }
+    : settings().privateMode
+      ? { icon: "eye-off", label: "无痕" }
+      : null;
+  const screenshotHint = () => settings().hotkeys.screenshot
+    ? `截图翻译 (${settings().hotkeys.screenshot.toUpperCase()})`
+    : "截图翻译";
   return (
     <View
       class="flex-1"
       style={{ backgroundColor: "transparent" }}
     >
-      {/* The hidden title bar's strip, in the arrangement of the window
-          whose material this restores: app icon and name on the left, the
-          settings gear and the pin ahead of the caption buttons. The host
-          overlays minimize/maximize/close at the right end — 138px of
-          right padding keeps the app's own buttons clear of them. The
-          whole strip is the drag region; buttons exempt themselves. */}
-      <View class="flex-row items-center" desktop={{ windowDrag: true }} style={[{ height: 36, paddingLeft: 10, paddingRight: 140 }, motion.style]}>
-        <IconImage name="translate" size={16} color={colors.textSecondary} />
-        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textPrimary, marginLeft: 8 }}>{playback()?.state==="loading"?"正在合成…":playback()?.state==="playing"?"正在朗读":"翻译"}</Text>
+      {/* Hidden title bar strip: app icon, title & optional privacy badge on the
+          left; high-frequency actions (screenshot, history, pin, settings) right
+          ahead of the system caption buttons (dynamically cleared via titleBar()). */}
+      <View class="flex-row items-center" desktop={{ windowDrag: true }} style={[{ height: 38, paddingLeft: 16, paddingRight: captionInset() }, motion.style]}>
+        <IconImage name="logo" size={16} />
+        <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12.5, color: colors.textPrimary, marginLeft: 8 }}>
+          {playback()?.state === "loading" ? "正在合成…" : playback()?.state === "playing" ? "正在朗读" : "翻译"}
+        </Text>
+        <If when={statusBadge() !== null}>
+          <View
+            class="flex-row items-center"
+            style={{
+              marginLeft: 8,
+              paddingHorizontal: 6,
+              height: 20,
+              gap: 4,
+              borderRadius: radii.control,
+              backgroundColor: colors.subtleFillSecondary,
+              borderWidth: 1,
+              borderColor: colors.controlStroke,
+            }}
+          >
+            <IconImage name={statusBadge()?.icon ?? "shield"} size={11} color={colors.textSecondary} />
+            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 11, color: colors.textSecondary }}>
+              {statusBadge()?.label ?? ""}
+            </Text>
+          </View>
+        </If>
         <View class="flex-1" />
-        <View desktop={{ windowDrag: false }} class="flex-row items-center">
-          <IconButton name="history" accessibilityLabel="翻译历史" compact active={historyOpen()} onPress={()=>historyOpen.set(!historyOpen())}/>
+        <View desktop={{ windowDrag: false }} class="flex-row items-center" style={{ gap: 2 }}>
           <IconButton
-            name="settings"
-            accessibilityLabel="设置"
+            name="screenshot"
+            accessibilityLabel="截图翻译"
+            tooltip={screenshotHint()}
             size={14}
             compact
-            onPress={() => {
-              // The shell floats above everything, settings included —
-              // opening the settings window underneath it would hide the
-              // settings behind the panel. The translation surface is
-              // transient by design, so it steps aside; its draft and
-              // result survive in module state for the next summon.
-              win.hide();
-              settingsOpen.set(true);
-            }}
+            onPress={() => void screenshotTranslate()}
+          />
+          <IconButton
+            name="history"
+            accessibilityLabel="翻译历史"
+            tooltip="翻译历史"
+            size={15}
+            compact
+            active={historyOpen()}
+            onPress={() => historyOpen.set(!historyOpen())}
           />
           <IconButton
             name={transPinned() ? "pin-tilted" : "pin"}
             accessibilityLabel="固定窗口"
+            tooltip={transPinned() ? "取消窗口置顶" : "置顶固定窗口"}
             active={transPinned()}
             size={14}
             compact
             onPress={() => transPinned.update((pinned) => !pinned)}
           />
+          <IconButton
+            name="settings"
+            accessibilityLabel="设置"
+            tooltip="打开设置"
+            size={14}
+            compact
+            onPress={() => {
+              win.hide();
+              settingsOpen.set(true);
+            }}
+          />
         </View>
       </View>
       {historyOpen() ? <History /> : transNotice() ? (
-        <View class="items-center justify-center" style={[{ padding: 24, minHeight: 120 }, motion.style]}>
-          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textSecondary, textAlign: "center", lineHeight: 20 }}>
+        <View class="flex-1 items-center justify-center" style={[{ padding: 28, minHeight: 160 }, motion.style]}>
+          <View
+            class="items-center justify-center"
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 22,
+              backgroundColor: colors.cardFill,
+              borderWidth: 1,
+              borderColor: colors.cardStroke,
+              marginBottom: 14,
+            }}
+          >
+            <IconImage name={transNotice() === NO_SELECTION ? "screenshot" : "warning"} size={20} color={colors.textSecondary} />
+          </View>
+          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 14, color: colors.textPrimary, textAlign: "center", lineHeight: 21, maxWidth: 340 }}>
             {transNotice()}
           </Text>
-          <View class="flex-row items-center" style={{marginTop:14,gap:8}}>
+          <View class="flex-row items-center" style={{ marginTop: 18, gap: 8 }}>
             <If when={transNotice() === NO_SELECTION}>
-              <FluentButton small accent label="截图翻译" onPress={()=>void screenshotTranslate()}/>
+              <FluentButton small accent icon="screenshot" label="截图翻译" onPress={() => void screenshotTranslate()} />
             </If>
-            <FluentButton small label="返回翻译" onPress={()=>transNotice.set(null)}/>
+            <FluentButton small label="返回翻译" onPress={() => transNotice.set(null)} />
           </View>
         </View>
       ) : (

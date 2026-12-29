@@ -1,11 +1,10 @@
-import { metrics, COLOR_TRANSITION } from "./Buttons";
+import { metrics, COLOR_TRANSITION, fluentTooltip, IconImage } from "./Buttons";
 import { Text, View } from "nsh";
 import { currentWindow, displays } from "nsh/desktop";
 import { LANGUAGES, languageName } from "../../languages";
 import { dropdownLastBlurClose, dropdownRequest, type DropdownItem } from "../../state";
-import { FLUENT_FONT, colors, radii } from "../fluent";
+import { FLUENT_FONT, accentColors, colors, radii } from "../fluent";
 import { displayArea, dropdownLayout } from "./dropdownLayout";
-import { IconImage } from "./Buttons";
 
 /** A WinUI ComboBox/MenuFlyout picker whose popup is its own transparent
  * frameless window — per the XAML Popup's ShouldConstrainToRootBounds =
@@ -42,6 +41,12 @@ export function WinUISelect(props: {
    * toolbar button — the language row's quiet text pickers. The popup is
    * still the exact ComboBox flyout. */
   subtle?: boolean;
+  /** Optional emphasis state for subtle pickers (e.g. non-default AI action). */
+  emphasized?: () => boolean;
+  /** Optional leading 13px icon rendered before the label. */
+  leadingIcon?: string;
+  /** Keep the leading icon always visible (not only when emphasized). */
+  alwaysShowIcon?: boolean;
 }) {
   // The window this select renders in: captured while rendering, because
   // currentWindow() throws outside a component's render.
@@ -91,15 +96,16 @@ export function WinUISelect(props: {
 
   if (props.triggerIcon) {
     return <View ref={(ref:any) => (triggerRef = ref)} role="button"
-      tooltip={props.accessibilityLabel} accessibilityLabel={props.accessibilityLabel}
+      tooltip={fluentTooltip(props.accessibilityLabel)} accessibilityLabel={props.accessibilityLabel}
       accessibilityState={{expanded:dropdownRequest()?.token === token}}
       onPress={() => void open()} class="items-center justify-center"
-      style={{width:28,height:28,borderRadius:radii.control}}
+      style={[{width:28,height:28,borderRadius:radii.control}, COLOR_TRANSITION]}
       hoverStyle={{backgroundColor:colors.subtleHover}} activeStyle={{backgroundColor:colors.subtlePressed}}
       focusVisibleStyle={{borderWidth:2,borderColor:colors.focusOuter}}>
       <IconImage name={props.triggerIcon} size={16} color={colors.textSecondary}/>
     </View>;
   }
+  const activeEmph = () => Boolean(props.emphasized?.());
   return (
     <View
       ref={(ref: any) => (triggerRef = ref)}
@@ -116,23 +122,29 @@ export function WinUISelect(props: {
         paddingTop: props.subtle ? 3 : 5,
         paddingBottom: props.subtle ? 5 : 7,
         borderRadius: radii.control,
-        backgroundColor: props.subtle ? "transparent" : colors.controlFill,
+        backgroundColor: props.subtle ? (activeEmph() ? colors.subtleFillSecondary : "transparent") : colors.controlFill,
         borderWidth: props.subtle ? 0 : 1,
         borderColor: props.subtle ? "transparent" : colors.controlStroke,
-        borderTopColor: props.subtle ? "transparent" : colors.controlStrokeSecondary,
+        borderTopColor: props.subtle ? "transparent" : colors.controlElevationTop,
+        borderBottomColor: props.subtle ? "transparent" : colors.controlElevationBottom,
       }, COLOR_TRANSITION]}
       hoverStyle={{ backgroundColor: props.subtle ? colors.subtleFillSecondary : colors.controlFillHover }}
       activeStyle={props.subtle
         ? { backgroundColor: colors.subtleFillTertiary }
-        : { backgroundColor: colors.controlFillPressed, borderTopColor: colors.controlStroke, borderLeftColor: colors.controlStroke, borderRightColor: colors.controlStroke }}
+        : { backgroundColor: colors.controlFillPressed, borderTopColor: colors.controlStroke, borderBottomColor: colors.controlStroke, borderLeftColor: colors.controlStroke, borderRightColor: colors.controlStroke }}
       focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}
     >
-      <Text style={{ fontFamily: FLUENT_FONT, fontSize: metrics.fontBody, color: colors.textPrimary }}>
-        {props.triggerLabel ?? props.triggerValue?.() ?? props.items.find((item) => item.value === props.value())?.title ?? props.value()}
-      </Text>
+      <View class="flex-row items-center" style={{ gap: 5 }}>
+        {props.leadingIcon && (props.alwaysShowIcon || activeEmph()) ? (
+          <IconImage name={props.leadingIcon} size={13} color={activeEmph() ? accentColors().text : colors.textSecondary} />
+        ) : null}
+        <Text style={{ fontFamily: FLUENT_FONT, fontSize: metrics.fontBody, color: activeEmph() ? accentColors().text : colors.textPrimary }}>
+          {props.triggerLabel ?? props.triggerValue?.() ?? props.items.find((item) => item.value === props.value())?.title ?? props.value()}
+        </Text>
+      </View>
       {/* XAML ComboBox: the 12px chevron sits 14px in from the right edge. */}
       <View style={props.subtle ? { marginLeft: 4, marginRight: 6 } : { marginLeft: 8, marginRight: 14 }}>
-        <IconImage name="chevron-down" size={12} color={colors.textSecondary} />
+        <IconImage name="chevron-down" size={12} color={activeEmph() ? accentColors().text : colors.textSecondary} />
       </View>
     </View>
   );

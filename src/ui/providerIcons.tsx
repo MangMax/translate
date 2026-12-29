@@ -20,7 +20,7 @@ function allowIcons() {
 //      the only source that works where Google's service cannot reach,
 //   4. a letter tile of the first name character, accent-tinted.
 import { Image, Picker, Storage, Text, View, effect, signal } from "nsh";
-import { accentColors, colors } from "./fluent";
+import { colors } from "./fluent";
 
 const CACHE_PREFIX = "icon-cache-v1/";
 /** Negative entries age out: one dead network afternoon must not grey a
@@ -291,13 +291,15 @@ export function ProviderIcon(props: IconProps) {
         height: size,
         borderRadius: 4,
         overflow: "hidden",
-        backgroundColor: src() ? "transparent" : accentColors().defaultFill,
+        backgroundColor: src() ? "transparent" : colors.controlFill,
+        borderWidth: src() ? 0 : 1,
+        borderColor: colors.controlStroke,
       }}
     >
       {src() ? (
         <Image src={src()!} style={{ width: size, height: size }} onError={() => onImageError()} />
       ) : (
-        <Text style={{ fontFamily: "Segoe UI", fontSize: Math.round(size * 0.58), fontWeight: "600", color: colors.textOnAccent }}>
+        <Text style={{ fontFamily: "Segoe UI", fontSize: Math.round(size * 0.56), fontWeight: "600", color: colors.textSecondary }}>
           {(props.name?.() || "?").trim().charAt(0).toUpperCase()}
         </Text>
       )}

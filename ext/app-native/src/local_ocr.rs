@@ -20,7 +20,7 @@ static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 fn launch(size: &str) -> Result<Worker,String> {
     let root = std::env::current_exe().map_err(|e| e.to_string())?;
     let folder = root.parent().ok_or("无法定位应用")?.join("ocr");
-    let mut command = Command::new(folder.join("yiguang-ocr.exe"));
+    let mut command = Command::new(folder.join("translate-ocr.exe"));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
