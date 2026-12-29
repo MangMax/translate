@@ -6,7 +6,7 @@ import { Easing, Text, View, createAnimatedValue, signal } from "nsh";
 import { fetchModelList, inferCapabilities } from "../../providers/ai";
 import { pluginSchemaOf, schemaOf } from "../../providers/catalog";
 import { uninstallPlugin } from "../../plugins/runtime";
-import { moveProvider, patchProvider, patchProviderField, setProviderEnabled, settings, type ProviderInstance } from "../../settings";
+import { patchProvider, patchProviderField, setProviderEnabled, settings, type ProviderInstance } from "../../settings";
 import { ExpanderChevron, FLUENT_FONT, FluentButton, FluentTextBox, FluentToggle, IconImage, WinUISelect, colors, motionTokens, radii } from "../common";
 import { providerWebsite, ProviderIcon, invalidateProviderIcon, pickIconFile } from "../providerIcons";
 // ---------- 渠道 ----------
@@ -194,8 +194,6 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
     }
     return schema?.hint ?? "";
   };
-
-  const orderIndex = () => settings().providers.findIndex((entry) => entry.id === item().id);
 
   const pickUpload = async () => {
     const dataUri = await pickIconFile();
@@ -411,20 +409,6 @@ export function ProviderExpander(props: { item: () => ProviderInstance; armDrag?
             </View>
           </View>
           {fieldRow("图标链接", () => item().icon ?? "", (value) => patchProvider(item().id, { icon: value }), "图片直链或官网地址，留空自动获取")}
-          {/* Ordering controls */}
-          <View
-            class="flex-row items-center justify-between"
-            style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 8, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}
-          >
-            <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginRight: 12 }}>顺序</Text>
-            <View class="flex-row items-center" style={{ gap: 8 }}>
-              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>
-                {`第 ${orderIndex() + 1} 位`}
-              </Text>
-              <FluentButton small disabled={orderIndex() <= 0} label="上移" accessibilityLabel="上移" onPress={() => moveProvider(item().id, -1)} />
-              <FluentButton small disabled={orderIndex() >= settings().providers.length - 1} label="下移" accessibilityLabel="下移" onPress={() => moveProvider(item().id, 1)} />
-            </View>
-          </View>
           {schema?.deletable ? (
             <View class="flex-row items-center justify-end" style={{ paddingLeft: 66, paddingRight: 44, paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.expanderDivider }}>
               <FluentButton
