@@ -1,4 +1,5 @@
 import { loadHistory, flushHistory } from "./src/core/history";
+import { cancelAppDownload, checkAppUpdate, updaterState } from "./src/core/updater";
 // 翻译 — entry. Declares the app's windows, the tray icon and the global
 // shortcuts; all windows render from this one engine and share its signals.
 import { effect, mount, setColorScheme, untracked } from "nsh";
@@ -7,7 +8,7 @@ import { finishCapture, screenshotTranslate, selectionTranslate, showInputWindow
 import { scheduleMemoryTrim, suppressZombieShells } from "./src/native";
 import { scanPlugins } from "./src/plugins/runtime";
 import { flushSettings, settingsAvailable, loadSettings, settings, settingsLoaded } from "./src/settings";
-import { capture, capturingHotkey, hotkeyErrors, settingsOpen, transOpen, transPlacement } from "./src/state";
+import { capture, capturingHotkey, hotkeyErrors, settingsFocusUpdate, settingsOpen, transOpen, transPlacement } from "./src/state";
 import { CaptureContent } from "./src/ui/CaptureContent";
 import { DropdownWindowHost } from "./src/ui/DropdownWindow";
 import { SettingsContent } from "./src/ui/SettingsContent";
@@ -64,6 +65,13 @@ function useGlobalShortcuts(): void {
 
 function useTray(): void {
   effect(() => {
+    const update = updaterState();
+    const updateLabel =
+      update.status === "available" && update.update
+        ? `发现新版本 v${update.update.version}`
+        : update.status === "ready" || update.status === "staged-on-quit"
+          ? "更新已就绪（重启生效）"
+          : "检查更新";
     Tray.set({
       icon: TRAY_ICON_URI,
       tooltip: "翻译",
@@ -75,6 +83,16 @@ function useTray(): void {
         { label: "截图翻译", onSelect: () => void screenshotTranslate() },
         { type: "separator" },
         { label: "设置", onSelect: () => settingsOpen.set(true) },
+        {
+          label: updateLabel,
+          onSelect: () => {
+            settingsOpen.set(true);
+            settingsFocusUpdate.set(settingsFocusUpdate() + 1);
+            if (update.status === "idle" || update.status === "up-to-date" || update.status === "error" || update.status === "unsupported") {
+              void checkAppUpdate({ quiet: false });
+            }
+          },
+        },
         { type: "separator" },
         { label: "退出", onSelect: () => Application.quit() },
       ],
@@ -86,9 +104,18 @@ function useTray(): void {
 function useLifecycle(): void {
   let startup: boolean | undefined;
   let scheme = "";
+  let startupUpdateScheduled = false;
   effect(() => {
     const theme=settings().theme;
     if (theme!==scheme) { scheme=theme; setColorScheme(theme); }
+  });
+  effect(() => {
+    if (settings().localOnly) cancelAppDownload();
+  });
+  effect(() => {
+    if (!settingsLoaded() || startupUpdateScheduled) return;
+    startupUpdateScheduled = true;
+    setTimeout(() => void checkAppUpdate({ quiet: true }), 6000);
   });
   effect(() => {
     Application.setQuitMode("explicit");

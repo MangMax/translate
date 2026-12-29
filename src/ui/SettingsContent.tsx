@@ -3,8 +3,9 @@ import { Scroll, Text, View, keymap, signal } from "nsh";
 import { createAnimatedValue, createMotion, effect } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { useDropdownKeys } from "./DropdownWindow";
+import { currentAppVersion, updaterState } from "../core/updater";
 import { settings } from "../settings";
-import { capturingHotkey } from "../state";
+import { capturingHotkey, settingsFocusUpdate } from "../state";
 import { FLUENT_FONT, FluentTextBox, IconButton, IconImage, accentColors, colors, fluentTooltip, motionTokens, radii } from "./common";
 import { GeneralPage } from "./settings/GeneralPage";
 import { ChannelsPage } from "./settings/ChannelsPage";
@@ -115,6 +116,8 @@ const SEARCH_INDEX: Array<{ page: PageId; icon: string; title: string; caption: 
   { page: "general", icon: "book-letter", title: "AI 音标", caption: "隐私与朗读", keywords: "音标 ipa 发音 ai" },
   { page: "general", icon: "power", title: "开机自动启动", caption: "行为", keywords: "启动 开机 launch startup" },
   { page: "general", icon: "zap", title: "输入时实时翻译", caption: "行为", keywords: "实时 增量 incremental" },
+  { page: "general", icon: "refresh-ccw", title: "检查更新", caption: "关于与更新", keywords: "更新 升级 版本 update release github" },
+  { page: "general", icon: "clock", title: "启动时自动检查更新", caption: "关于与更新", keywords: "自动更新 检查更新 auto update" },
   { page: "channels", icon: "plug", title: "Google 翻译", caption: "翻译渠道", keywords: "谷歌 google 免费 channel" },
   { page: "channels", icon: "plug", title: "DeepL", caption: "翻译渠道", keywords: "deepl key 密钥" },
   { page: "channels", icon: "plug", title: "百度翻译", caption: "翻译渠道", keywords: "baidu 百度 appid 密钥" },
@@ -275,8 +278,30 @@ export function SettingsContent() {
     return () => removers.forEach((off) => off());
   });
 
+  let handledFocusUpdate = settingsFocusUpdate();
+  effect(() => {
+    const token = settingsFocusUpdate();
+    if (token === handledFocusUpdate) return;
+    handledFocusUpdate = token;
+    selectPage("general");
+    setTimeout(() => {
+      try {
+        scrollRefBox.current?.scrollTo({ y: 99999, animated: true });
+      } catch {
+        // Ignore if scroll ref is not ready.
+      }
+    }, 60);
+  });
+
   const privacyLabel = () =>
     settings().localOnly ? "纯本地模式" : settings().privateMode ? "无痕模式" : "";
+  const updateBadge = () => {
+    const u = updaterState();
+    if (u.status === "available" && u.update) return `发现新版本 v${u.update.version}`;
+    if (u.status === "downloading") return "正在下载更新…";
+    if (u.status === "ready" || u.status === "staged-on-quit") return "更新已就绪";
+    return "";
+  };
 
   return (
     <View
@@ -343,9 +368,19 @@ export function SettingsContent() {
           <View class="flex-1" />
           <If when={!compact()}>
             <View style={{ paddingLeft: 12, paddingRight: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.dividerStroke, marginHorizontal: 8 }}>
-              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textTertiary }}>翻译 1.2.2</Text>
+              <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textTertiary }}>{`翻译 ${currentAppVersion()}`}</Text>
+              <If when={Boolean(updateBadge())}>
+                <View
+                  role="button"
+                  accessibilityLabel={updateBadge()}
+                  onPress={() => settingsFocusUpdate.set(settingsFocusUpdate() + 1)}
+                  style={{ marginTop: 3 }}
+                >
+                  <Text style={{ fontFamily: FLUENT_FONT, fontSize: 11.5, color: accentColors().text }}>{updateBadge()}</Text>
+                </View>
+              </If>
               <If when={Boolean(privacyLabel())}>
-                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 11, color: accentColors().text, marginTop: 2 }}>{privacyLabel()}</Text>
+                <Text style={{ fontFamily: FLUENT_FONT, fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>{privacyLabel()}</Text>
               </If>
             </View>
           </If>

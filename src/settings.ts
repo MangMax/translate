@@ -51,6 +51,8 @@ export interface Settings {
   };
   launchAtLogin: boolean;
   incremental: boolean;
+  autoCheckUpdate: boolean;
+  skippedUpdateVersion: string;
   mode: "parallel" | "priority" | "demand";
   timeoutSeconds: number;
   showTiming: boolean;
@@ -114,6 +116,8 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   launchAtLogin: false,
   incremental: true,
+  autoCheckUpdate: true,
+  skippedUpdateVersion: "",
   mode: "parallel",
   timeoutSeconds: 30,
   showTiming: false,

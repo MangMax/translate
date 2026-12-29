@@ -17,8 +17,8 @@
 
 ## 快速开始
 
-1. 从 [Releases](https://github.com/MangMax/translate/releases/latest) 下载便携包 `翻译.zip`。
-2. 完整解压，保留同级 `nsh` 与 `ocr` 目录后直接运行 `翻译.exe`（升级前请先从系统托盘退出旧版）。
+1. 从 [Releases](https://github.com/MangMax/translate/releases/latest) 下载便携包 `translate-<版本号>-windows-x86_64.zip`。
+2. 完整解压，保留同级 `nsh` 与 `ocr` 目录后直接运行 `翻译.exe`；后续版本可在托盘菜单或 **设置 → 通用 → 关于与更新** 中一键签名校验并自动更新。
 3. 默认启用 **Google 翻译** 与 **MyMemory** 并行对照，开箱即用。
 
 ### 常用快捷键

@@ -2,6 +2,7 @@
 target/
 __pycache__/
 *.log
+*.secret
 /check_out.txt
 /pack090_log.txt
 /pkg_out.txt

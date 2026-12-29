@@ -46,6 +46,8 @@ export const capture = signal<CaptureState | null>(null);
  * "bring it to me" — with value equality the second set() is swallowed
  * and nothing ever happens, the exact "settings will not open" bug. */
 export const settingsOpen = signal(false, { equals: false });
+/** Monotonic trigger asking the settings window to jump to General -> About & Updates. */
+export const settingsFocusUpdate = signal(0);
 /** Hotkeys the system refused (held by another app or invalid): action label → keystroke. */
 export const hotkeyErrors = signal<Record<string, string>>({});
 /** Which hotkey the capture dialog is open for; while set, global hotkeys

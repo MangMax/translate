@@ -6,6 +6,18 @@ import { taskModels, type Purpose } from "../../providers/models";
 import { stopAll } from "../../tts";
 import { handle, resetSession } from "../../core/session";
 import { smallModel } from "../../core/ocrModels";
+import {
+  applyUpdateNow,
+  applyUpdateOnQuit,
+  cancelAppDownload,
+  checkAppUpdate,
+  currentAppVersion,
+  downloadAppUpdate,
+  formatBytes,
+  openReleasesPage,
+  skipAvailableUpdate,
+  updaterState,
+} from "../../core/updater";
 import { SettingsGroup, SettingsCardRow, ToggleCard, GroupLabel, LanguageMenu, SETTING_CONTROL_WIDTH } from "./Rows";
 import { HotkeyCard } from "./HotkeyDialog";
 
@@ -158,6 +170,164 @@ function OcrPicker() {
             download() ? (
               <FluentButton small label="下载 Small" accessibilityLabel="重新下载 Small，31.2 MB" onPress={() => choose("download")} />
             ) : null
+          }
+          style={{ marginTop: 4 }}
+        />
+      </If>
+    </View>
+  );
+}
+
+function UpdateCard() {
+  const state = () => updaterState();
+  const description = () => {
+    const s = state();
+    switch (s.status) {
+      case "checking":
+        return "正在向 GitHub Releases 查询最新版本…";
+      case "up-to-date":
+        return "当前已是最新版本";
+      case "available":
+        return s.update
+          ? `发现新版本 v${s.update.version}${s.update.canInstall ? "，支持应用内签名验证并自动更新" : "，可前往发布页下载"}`
+          : "发现新版本";
+      case "downloading": {
+        const progress = s.total && s.total > 0
+          ? `${formatBytes(s.received)} / ${formatBytes(s.total)}（${Math.min(100, Math.round((s.received / s.total) * 100))}%）`
+          : formatBytes(s.received);
+        return `正在下载 v${s.update?.version ?? ""} · ${progress}`;
+      }
+      case "ready":
+        return `v${s.update?.version ?? ""} 已通过签名与校验，重启应用即可生效`;
+      case "staged-on-quit":
+        return `v${s.update?.version ?? ""} 已准备就绪，下次退出应用时自动完成更新`;
+      case "installing":
+        return "正在准备更新文件…";
+      case "unsupported":
+        return "当前为开发运行环境，打包版本支持应用内签名校验自动更新";
+      case "error":
+        return "来源为 GitHub Releases，Ed25519 签名校验";
+      default:
+        return "来源为 GitHub Releases，Ed25519 签名校验";
+    }
+  };
+  const notesPreview = () => {
+    const raw = state().update?.notes?.trim() ?? "";
+    if (!raw) return "";
+    return raw.length > 260 ? raw.slice(0, 260) + "…" : raw;
+  };
+  return (
+    <View style={{ gap: 2 }}>
+      <SettingsCardRow
+        icon="refresh-ccw"
+        title={`翻译 v${currentAppVersion()}`}
+        description={description()}
+      >
+        <View class="flex-row items-center" style={{ gap: 8 }}>
+          <If when={state().status === "checking" || state().status === "installing"}>
+            <FluentButton
+              small
+              label={state().status === "installing" ? "准备中…" : "检查中…"}
+              disabled
+              onPress={() => {}}
+            />
+          </If>
+          <If when={state().status === "idle" || state().status === "up-to-date" || state().status === "error" || state().status === "unsupported"}>
+            <View class="flex-row items-center" style={{ gap: 8 }}>
+              <FluentButton
+                small
+                label="发布页"
+                accessibilityLabel="打开 GitHub Releases 发布页"
+                onPress={() => void openReleasesPage()}
+              />
+              <FluentButton
+                small
+                accent={state().status === "idle"}
+                label="检查更新"
+                accessibilityLabel="检查应用更新"
+                onPress={() => void checkAppUpdate({ quiet: false })}
+              />
+            </View>
+          </If>
+          <If when={state().status === "available" && Boolean(state().update)}>
+            <View class="flex-row items-center" style={{ gap: 8 }}>
+              <FluentButton
+                small
+                label="跳过此版"
+                accessibilityLabel="跳过此版本更新"
+                onPress={() => skipAvailableUpdate()}
+              />
+              <FluentButton
+                small
+                accent
+                label={state().update?.canInstall ? "下载更新" : "前往下载"}
+                accessibilityLabel="下载新版本"
+                onPress={() => void downloadAppUpdate()}
+              />
+            </View>
+          </If>
+          <If when={state().status === "downloading"}>
+            <View class="flex-row items-center" style={{ gap: 10 }}>
+              <View style={{ width: 96 }}>
+                <FluentProgressBar />
+              </View>
+              <FluentButton
+                small
+                label="取消"
+                accessibilityLabel="取消下载更新"
+                onPress={() => cancelAppDownload()}
+              />
+            </View>
+          </If>
+          <If when={state().status === "ready"}>
+            <View class="flex-row items-center" style={{ gap: 8 }}>
+              <FluentButton
+                small
+                label="退出时安装"
+                accessibilityLabel="退出应用时自动安装更新"
+                onPress={() => void applyUpdateOnQuit()}
+              />
+              <FluentButton
+                small
+                accent
+                label="立即重启更新"
+                accessibilityLabel="立即重启并安装更新"
+                onPress={() => void applyUpdateNow()}
+              />
+            </View>
+          </If>
+          <If when={state().status === "staged-on-quit"}>
+            <FluentButton
+              small
+              accent
+              label="立即重启"
+              accessibilityLabel="立即重启以完成更新"
+              onPress={() => void applyUpdateNow()}
+            />
+          </If>
+        </View>
+      </SettingsCardRow>
+      <If when={Boolean(notesPreview()) && (state().status === "available" || state().status === "downloading" || state().status === "ready")}>
+        <FluentInfoBar
+          compact
+          severity="info"
+          title={`v${state().update?.version ?? ""} 更新说明`}
+          message={notesPreview()}
+          style={{ marginTop: 4 }}
+        />
+      </If>
+      <If when={state().status === "error" && Boolean(state().error)}>
+        <FluentInfoBar
+          compact
+          severity="error"
+          message={state().error}
+          action={
+            <FluentButton
+              small
+              label="打开发布页"
+              accessibilityLabel="前往 GitHub Releases 页面"
+              onPress={() => void openReleasesPage()}
+            />
           }
           style={{ marginTop: 4 }}
         />
@@ -329,6 +499,18 @@ export function GeneralPage() {
           description="输入停顿后自动触发翻译；关闭后按 Shift+Enter 或点击翻译按钮提交"
           value={() => settings().incremental}
           onChange={(value) => patchSettings({ incremental: value })}
+        />
+      </SettingsGroup>
+
+      <GroupLabel text="关于与更新" />
+      <SettingsGroup>
+        <UpdateCard />
+        <ToggleCard
+          icon="clock"
+          title="启动时自动检查更新"
+          description="启动后静默检查 GitHub Releases 新版本。无痕及纯本地模式下自动停用。"
+          value={() => settings().autoCheckUpdate}
+          onChange={(value) => patchSettings({ autoCheckUpdate: value })}
         />
       </SettingsGroup>
     </View>
