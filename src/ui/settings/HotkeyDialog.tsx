@@ -270,16 +270,16 @@ export function HotkeyCaptureDialog(props: { hotkey: HotkeyId; label: string }) 
             <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>按下按键…</Text>
           )}
         </View>
-        {/* Reset / clear hyperlinks, centered, PowerToys' glyph+text rows. */}
+        {/* Reset / clear subtle actions, centered with uniform 14px stroke glyphs. */}
         <View class="flex-row items-center justify-center" style={{ gap: 8, marginTop: 10 }}>
           <View
             role="button"
             accessibilityLabel="重置"
             class="flex-row items-center"
             style={{
-              gap: 5,
-              paddingHorizontal: 8,
-              paddingVertical: 4,
+              gap: 6,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
               borderRadius: radii.control,
               transitionProperty: "colors",
               transitionDuration: motionTokens.fasterDuration,
@@ -289,7 +289,7 @@ export function HotkeyCaptureDialog(props: { hotkey: HotkeyId; label: string }) 
             activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
             onPress={() => draft.set(initial)}
           >
-            <IconImage name="refresh-ccw" size={11} color={colors.textSecondary} />
+            <IconImage name="reset" size={14} color={colors.textSecondary} />
             <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>重置</Text>
           </View>
           {draft() ? (
@@ -298,9 +298,9 @@ export function HotkeyCaptureDialog(props: { hotkey: HotkeyId; label: string }) 
               accessibilityLabel="清除"
               class="flex-row items-center"
               style={{
-                gap: 5,
-                paddingHorizontal: 8,
-                paddingVertical: 4,
+                gap: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
                 borderRadius: radii.control,
                 transitionProperty: "colors",
                 transitionDuration: motionTokens.fasterDuration,
@@ -310,7 +310,7 @@ export function HotkeyCaptureDialog(props: { hotkey: HotkeyId; label: string }) 
               activeStyle={{ backgroundColor: colors.subtleFillTertiary }}
               onPress={() => draft.set("")}
             >
-              <IconImage name="close" size={12} color={colors.textSecondary} />
+              <IconImage name="dismiss" size={14} color={colors.textSecondary} />
               <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, color: colors.textSecondary }}>清除</Text>
             </View>
           ) : null}

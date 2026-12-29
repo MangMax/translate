@@ -163,6 +163,12 @@ export function icon(name: string, color = "#a3a9b2"): string {
       return svg(`<g fill="none" stroke="${color}" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 7V4.7A1.5 1.5 0 0 1 4.7 3.2H7"/><path d="M13 3.2h2.3a1.5 1.5 0 0 1 1.5 1.5V7"/><path d="M16.8 13v2.3a1.5 1.5 0 0 1-1.5 1.5H13"/><path d="M7 16.8H4.7a1.5 1.5 0 0 1-1.5-1.5V13"/><rect x="7" y="7" width="6" height="6" rx="0.8"/></g>`, color);
     case "more":
       return svg('<circle cx="4" cy="10" r="1.55"/><circle cx="10" cy="10" r="1.55"/><circle cx="16" cy="10" r="1.55"/>',color);
+    case "reset":
+      // Clean counter-clockwise reset arrow tuned to stay crisp at 14px.
+      return svg(`<g fill="none" stroke="${color}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 8.2A6.3 6.3 0 1 1 5.5 14.3"/><path d="M4 4.3v4.1h4.1"/></g>`, color);
+    case "dismiss":
+      // Balanced stroke-weight cross matching "reset" at small button sizes.
+      return svg(`<g fill="none" stroke="${color}" stroke-width="1.45" stroke-linecap="round"><path d="M5.5 5.5 14.5 14.5M14.5 5.5 5.5 14.5"/></g>`, color);
     case "refresh-ccw":
       return fluent("M4 10C4 6.68629 6.68629 4 10 4C11.7766 4 13.3732 4.77191 14.4723 6H12.5C12.2239 6 12 6.22386 12 6.5C12 6.77614 12.2239 7 12.5 7H15.5C15.7761 7 16 6.77614 16 6.5V3.5C16 3.22386 15.7761 3 15.5 3C15.2239 3 15 3.22386 15 3.5V5.10109C13.7299 3.80499 11.9591 3 10 3C6.13401 3 3 6.13401 3 10C3 13.866 6.13401 17 10 17C13.866 17 17 13.866 17 10C17 9.8191 16.9931 9.6397 16.9796 9.46207C16.9587 9.18673 16.7185 8.98049 16.4431 9.00144C16.1678 9.02239 15.9615 9.26258 15.9825 9.53793C15.9941 9.69034 16 9.84443 16 10C16 13.3137 13.3137 16 10 16C6.68629 16 4 13.3137 4 10Z", color);
     case "scan-line":
