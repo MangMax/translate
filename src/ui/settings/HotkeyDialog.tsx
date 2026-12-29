@@ -3,6 +3,7 @@ import { effect } from "nsh";
 import { patchSettings, settings } from "../../settings";
 import { capturingHotkey, hotkeyErrors } from "../../state";
 import { FLUENT_FONT, FluentButton, FluentCard, IconImage, accentColors, colors, motionTokens, radii } from "../common";
+import { isMac } from "../platform";
 // ---------- Hotkey capture, the PowerToys ShortcutControl way ----------
 
 /** Loose validation of a keystroke: modifiers then one trigger key. */
@@ -34,33 +35,62 @@ type HotkeyId = "selection" | "input" | "screenshot" | "extract";
  * KeyVisual semantics: modifiers as text, the trigger uppercased, the
  * Windows key as its glyph. */
 export function keystrokeKeys(keystroke: string): string[] {
-  const names: Record<string, string> = {
-    ctrl: "Ctrl",
-    control: "Ctrl",
-    alt: "Alt",
-    shift: "Shift",
-    meta: "⊞",
-    win: "⊞",
-    cmd: "⊞",
-    super: "⊞",
-    space: "Space",
-    enter: "Enter",
-    tab: "Tab",
-    backspace: "Backspace",
-    delete: "Del",
-    insert: "Ins",
-    escape: "Esc",
-    up: "↑",
-    down: "↓",
-    left: "←",
-    right: "→",
-    home: "Home",
-    end: "End",
-    pageup: "PgUp",
-    pagedown: "PgDn",
-    plus: "+",
-    minus: "-",
-  };
+  const mac = isMac();
+  const names: Record<string, string> = mac
+    ? {
+        ctrl: "⌃",
+        control: "⌃",
+        alt: "⌥",
+        shift: "⇧",
+        meta: "⌘",
+        win: "⌘",
+        cmd: "⌘",
+        super: "⌘",
+        space: "Space",
+        enter: "↩",
+        tab: "⇥",
+        backspace: "⌫",
+        delete: "⌦",
+        insert: "Ins",
+        escape: "⎋",
+        up: "↑",
+        down: "↓",
+        left: "←",
+        right: "→",
+        home: "↖",
+        end: "↘",
+        pageup: "⇞",
+        pagedown: "⇟",
+        plus: "+",
+        minus: "-",
+      }
+    : {
+        ctrl: "Ctrl",
+        control: "Ctrl",
+        alt: "Alt",
+        shift: "Shift",
+        meta: "⊞",
+        win: "⊞",
+        cmd: "⊞",
+        super: "⊞",
+        space: "Space",
+        enter: "Enter",
+        tab: "Tab",
+        backspace: "Backspace",
+        delete: "Del",
+        insert: "Ins",
+        escape: "Esc",
+        up: "↑",
+        down: "↓",
+        left: "←",
+        right: "→",
+        home: "Home",
+        end: "End",
+        pageup: "PgUp",
+        pagedown: "PgDn",
+        plus: "+",
+        minus: "-",
+      };
   return keystroke
     .split("+")
     .map((part) => part.trim().toLowerCase())

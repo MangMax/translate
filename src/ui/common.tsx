@@ -5,6 +5,7 @@
 import { Easing, Image, Text, View, createAnimatedValue, createMotion, effect, signal } from "nsh";
 import { Input } from "nsh/base";
 import { FLUENT_FONT, accentColors, colors, radii } from "./fluent";
+import { isMac } from "./platform";
 
 export { colors, radii, accentColors, FLUENT_FONT };
 
@@ -16,16 +17,19 @@ export * from "./controls/Toggle";
  * (verified against the real app's pixels), the fill and stroke come from
  * CardBackgroundFillColorDefault / CardStrokeColorDefault. */
 export function FluentCard(props: { children?: any; style?: any; secondary?: boolean }) {
+  const mac = isMac();
   return (
     <View
       class="w-full"
       style={[
         {
-          // XAML SettingsCard: CornerRadius = ControlCornerRadius (4), not the
-          // overlay radius - measured and sourced, not guessed.
-          borderRadius: radii.control,
-          borderWidth: 1,
+          // Windows: XAML SettingsCard CornerRadius = ControlCornerRadius (4).
+          // macOS: Apple HIG continuous-corner rounded group card (12pt) with subtle top sheen.
+          borderRadius: radii.card,
+          ...(mac ? { borderCurve: "continuous" as const } : {}),
+          borderWidth: mac ? 0.5 : 1,
           borderColor: colors.cardStroke,
+          ...(mac ? { borderTopColor: colors.controlElevationTop } : {}),
           backgroundColor: props.secondary ? colors.cardFillSecondary : colors.cardFill,
         },
         props.style,

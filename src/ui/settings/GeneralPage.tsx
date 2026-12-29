@@ -20,6 +20,7 @@ import {
 } from "../../core/updater";
 import { SettingsGroup, SettingsCardRow, ToggleCard, GroupLabel, LanguageMenu, SETTING_CONTROL_WIDTH } from "./Rows";
 import { HotkeyCard } from "./HotkeyDialog";
+import { isMac } from "../platform";
 
 export function Choice(props: {
   label: string;
@@ -48,7 +49,7 @@ function TaskPicker(props: { use: Purpose; label: string; description?: string; 
   const list = () => taskModels(settings().providers, props.use, settings().localOnly);
   const defaults = speech
     ? [
-        ["", "Windows 系统语音"],
+        ["", isMac() ? "macOS 系统语音" : "Windows 系统语音"],
         ["google", "Google 在线语音"],
       ]
     : props.use === "vision"
@@ -143,7 +144,7 @@ function OcrPicker() {
               title: "PP-OCRv6 Small · " + title(),
               disabled: model.busy() || model.ready() === null || (!model.ready() && settings().localOnly),
             },
-            { value: "windows", title: "Windows OCR" },
+            { value: "windows", title: isMac() ? "macOS 系统 OCR (Vision)" : "Windows OCR" },
           ]}
         />
       </SettingsCardRow>
@@ -407,8 +408,8 @@ export function GeneralPage() {
         <If when={settings().ocrBackend === "windows"}>
           <Choice
             icon="globe"
-            label="Windows OCR 语言"
-            description="使用系统已安装的 OCR 语言包"
+            label={isMac() ? "系统 OCR 语言" : "Windows OCR 语言"}
+            description={isMac() ? "使用 macOS Vision 文字识别语言" : "使用系统已安装的 OCR 语言包"}
             items={[["auto", "系统自动"], ...langs().map((tag) => [tag, tag])]}
             value={() => settings().ocrLanguage}
             choose={(ocrLanguage) => patchSettings({ ocrLanguage })}
@@ -489,7 +490,7 @@ export function GeneralPage() {
         <ToggleCard
           icon="power"
           title="开机自动启动"
-          description="登录 Windows 后在后台托盘静默待命"
+          description={isMac() ? "登录 macOS 后在顶部菜单栏静默待命" : "登录 Windows 后在后台托盘静默待命"}
           value={() => settings().launchAtLogin}
           onChange={(value) => patchSettings({ launchAtLogin: value })}
         />

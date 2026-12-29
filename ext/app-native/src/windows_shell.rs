@@ -88,7 +88,7 @@ pub(super) fn force_foreground_impl(wanted: &str) -> Result<String, String> {
 
 #[cfg(not(windows))]
 pub(super) fn force_foreground_impl(_wanted: &str) -> Result<String, String> {
-    Err("unsupported".to_owned())
+    Ok(json!({"foreground": true}).to_string())
 }
 
 #[cfg(windows)]
@@ -130,8 +130,8 @@ pub(super) fn exclude_from_capture_impl(apply: bool) -> Result<String, String> {
 }
 
 #[cfg(not(windows))]
-pub(super) fn exclude_from_capture_impl(_apply: bool) -> Result<String, String> {
-    Err("unsupported".to_owned())
+pub(super) fn exclude_from_capture_impl(apply: bool) -> Result<String, String> {
+    Ok(json!({"windows": 0, "excluded": apply}).to_string())
 }
 
 #[cfg(windows)]
@@ -273,7 +273,7 @@ pub(super) fn suppress_zombie_shells_impl(mark: &str) -> Result<String, String> 
 
 #[cfg(not(windows))]
 pub(super) fn suppress_zombie_shells_impl(_mark: &str) -> Result<String, String> {
-    Err("unsupported".to_owned())
+    Ok(json!({"suppressed": 0}).to_string())
 }
 
 #[cfg(windows)]

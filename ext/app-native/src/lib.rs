@@ -59,7 +59,10 @@ impl Sys {
     pub async fn read_image_file(path:String) -> Result<String,String>{
         blocking(move||{
             let p=std::path::Path::new(&path);
+            #[cfg(windows)]
             let local=matches!(p.components().next(),Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::Disk(_)));
+            #[cfg(not(windows))]
+            let local=p.is_absolute();
             if !local || !p.is_absolute() {return Err("请选择本机图片".to_string());}
             let meta=std::fs::metadata(p).map_err(|e|e.to_string())?;
             if !meta.is_file() || meta.len()>12*1024*1024 {return Err("图片过大".into());}

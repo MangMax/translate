@@ -20,6 +20,7 @@ import { dropdownRequest, NO_SELECTION, transNotice, transPinned, transPlacement
 import { closeDropdown, useDropdownKeys } from "./DropdownWindow";
 import { TranslatePanel } from "./TranslatePanel";
 import { COLOR_TRANSITION, FLUENT_FONT, FluentButton, IconButton, IconImage, accentColors, colors, fluentTooltip, radii } from "./common";
+import { formatShortcut, isMac, macGlassStyle, macWindowBackdrop } from "./platform";
 
 /** Animated pin toggle button: smoothly rotates the 45°-tilted Fluent pin
  * counter-clockwise (-45°) into an upright vertical pinned posture and back. */
@@ -325,24 +326,33 @@ export function TranslateWindowContent() {
       if (watchdog) clearTimeout(watchdog);
     };
   }));
-  const captionInset = () => Math.max(138, (win.titleBar?.().right ?? 0) + 4);
+  const mac = isMac();
+  const captionInsetRight = () => (mac ? 12 : Math.max(138, (win.titleBar?.().right ?? 0) + 4));
+  const captionInsetLeft = () => (mac ? Math.max(78, (win.titleBar?.().left ?? 0) + 10) : 16);
   const statusBadge = () => settings().localOnly
     ? { icon: "shield", label: "纯本地" }
     : settings().privateMode
       ? { icon: "eye-off", label: "无痕" }
       : null;
   const screenshotHint = () => settings().hotkeys.screenshot
-    ? `截图翻译 (${settings().hotkeys.screenshot.toUpperCase()})`
+    ? `截图翻译 (${formatShortcut(settings().hotkeys.screenshot)})`
     : "截图翻译";
   return (
     <View
       class="flex-1"
-      style={{ backgroundColor: "transparent" }}
+      macos={macWindowBackdrop("hudWindow")}
+      style={[
+        { backgroundColor: "transparent" },
+        mac ? macGlassStyle("window") : undefined,
+      ]}
     >
-      {/* Hidden title bar strip: app icon, title & optional privacy badge on the
-          left; high-frequency actions (screenshot, history, pin, settings) right
-          ahead of the system caption buttons (dynamically cleared via titleBar()). */}
-      <View class="flex-row items-center" desktop={{ windowDrag: true }} style={[{ height: 38, paddingLeft: 16, paddingRight: captionInset() }, motion.style]}>
+      {/* Hidden title bar strip: clears macOS traffic lights on the left or
+          Windows caption buttons on the right dynamically via titleBar(). */}
+      <View
+        class="flex-row items-center"
+        desktop={{ windowDrag: true }}
+        style={[{ height: 38, paddingLeft: captionInsetLeft(), paddingRight: captionInsetRight() }, motion.style]}
+      >
         <IconImage name="logo" size={16} />
         <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12.5, color: colors.textPrimary, marginLeft: 8 }}>
           {playback()?.state === "loading" ? "正在合成…" : playback()?.state === "playing" ? "正在朗读" : "翻译"}

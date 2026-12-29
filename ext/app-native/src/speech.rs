@@ -34,7 +34,64 @@ pub fn play(text:String, tag:String, ticket:u32)->Result<String,String>{
     if initialized {unsafe{CoUninitialize()};}
     result.map(|_|"ok".to_string()).map_err(|e|e.to_string())
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn play(text: String, tag: String, ticket: u32) -> Result<String, String> {
+    use std::process::{Command, Stdio};
+    if ticket != GENERATION.load(Ordering::SeqCst) {
+        return Ok("ok".into());
+    }
+    let voice = match tag.as_str() {
+        "zh-Hans" => Some("Tingting"),
+        "zh-Hant" => Some("Meijia"),
+        "en" => Some("Samantha"),
+        "ja" => Some("Kyoko"),
+        "ko" => Some("Yuna"),
+        "fr" => Some("Thomas"),
+        "de" => Some("Anna"),
+        "es" => Some("Monica"),
+        _ => None,
+    };
+    let spawn = |v: Option<&str>| {
+        let mut cmd = Command::new("/usr/bin/say");
+        if let Some(name) = v {
+            cmd.args(["-v", name]);
+        }
+        cmd.arg("--").arg(&text).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+    };
+    let mut child = match spawn(voice) {
+        Ok(c) => c,
+        Err(_) => spawn(None).map_err(|e| e.to_string())?,
+    };
+    loop {
+        if ticket != GENERATION.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok("ok".into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() && voice.is_some() {
+                    // Installed voice name may differ by macOS version; retry with default voice.
+                    if let Ok(mut fallback) = spawn(None) {
+                        while fallback.try_wait().ok() == Some(None) {
+                            if ticket != GENERATION.load(Ordering::SeqCst) {
+                                let _ = fallback.kill();
+                                let _ = fallback.wait();
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(50));
+                        }
+                    }
+                }
+                return Ok("ok".into());
+            }
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn play(_:String,_:String,_:u32)->Result<String,String>{Err("unsupported".into())}
 
 #[cfg(windows)]
@@ -81,5 +138,68 @@ pub fn play_pcm(data: String, rate: u32, ticket: u32) -> Result<String, String> 
     Ok("ok".into())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn play_pcm(data: String, rate: u32, ticket: u32) -> Result<String, String> {
+    use base64::Engine;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    if !(8000..=48000).contains(&rate) || data.len() > 24 * 1024 * 1024 {
+        return Err("不支持的音频采样率或长度".into());
+    }
+    let pcm = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .map_err(|_| "语音数据无效")?;
+    if pcm.is_empty() || pcm.len() % 2 != 0 {
+        return Err("语音数据不完整".into());
+    }
+    if ticket != GENERATION.load(Ordering::SeqCst) {
+        return Ok("ok".into());
+    }
+    let data_len = pcm.len() as u32;
+    let mut wav = Vec::with_capacity(44 + pcm.len());
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(36u32.saturating_add(data_len)).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1u16.to_le_bytes()); // mono
+    wav.extend_from_slice(&rate.to_le_bytes());
+    wav.extend_from_slice(&(rate * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_len.to_le_bytes());
+    wav.extend_from_slice(&pcm);
+
+    let path = std::env::temp_dir().join(format!("translate-tts-{}-{ticket}.wav", std::process::id()));
+    struct Guard(std::path::PathBuf);
+    impl Drop for Guard {
+        fn drop(&mut self) { let _ = std::fs::remove_file(&self.0); }
+    }
+    let _guard = Guard(path.clone());
+    let mut file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+    file.write_all(&wav).map_err(|e| e.to_string())?;
+    drop(file);
+
+    let mut child = Command::new("/usr/bin/afplay")
+        .arg(&path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("无法启动音频播放: {e}"))?;
+    loop {
+        if ticket != GENERATION.load(Ordering::SeqCst) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok("ok".into());
+        }
+        match child.try_wait() {
+            Ok(Some(_)) => return Ok("ok".into()),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(25)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn play_pcm(_: String, _: u32, _: u32) -> Result<String, String> { Err("unsupported".into()) }

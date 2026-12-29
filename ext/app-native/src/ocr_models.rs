@@ -15,7 +15,15 @@ const NETWORK: &str = "无法从 ModelScope 下载 Small，请检查网络后重
 const CHECKSUM: &str = "Small 文件校验失败，请重新下载";
 
 pub fn cache() -> Result<PathBuf,String> {
+    #[cfg(windows)]
     let root = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        .filter(|p| p.is_absolute()).ok_or(DISK)?;
+    #[cfg(target_os = "macos")]
+    let root = std::env::var_os("HOME").map(PathBuf::from)
+        .filter(|p| p.is_absolute()).map(|h| h.join("Library/Caches")).ok_or(DISK)?;
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let root = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
         .filter(|p| p.is_absolute()).ok_or(DISK)?;
     Ok(root.join("com.translate.app/ocr/ppocrv6-small-463ea9f"))
 }

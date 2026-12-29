@@ -7,6 +7,7 @@ import { currentAppVersion, updaterState } from "../core/updater";
 import { settings } from "../settings";
 import { capturingHotkey, settingsFocusUpdate } from "../state";
 import { FLUENT_FONT, FluentTextBox, IconButton, IconImage, accentColors, colors, fluentTooltip, motionTokens, radii } from "./common";
+import { isMac, macGlassStyle, macWindowBackdrop } from "./platform";
 import { GeneralPage } from "./settings/GeneralPage";
 import { ChannelsPage } from "./settings/ChannelsPage";
 import { addChannelOpen, AddChannelDialogContent } from "./settings/AddChannelDialog";
@@ -42,6 +43,7 @@ function NavItem(props: {
     if (hovered()) return secondary;
     return "transparent";
   };
+  const mac = isMac();
   return (
     <View
       role="button"
@@ -58,26 +60,34 @@ function NavItem(props: {
       onPressUp={() => pressed.set(false)}
       class="flex-row items-center"
       style={{
-        height: 36,
-        borderRadius: radii.control,
-        marginHorizontal: props.compact() ? 4 : 8,
+        height: mac ? 34 : 36,
+        borderRadius: mac ? 10 : radii.control,
+        ...(mac ? { borderCurve: "continuous" as const } : {}),
+        marginHorizontal: props.compact() ? 4 : mac ? 10 : 8,
         marginVertical: 2,
         backgroundColor: fill(),
+        ...(mac && selected()
+          ? {
+              borderWidth: 0.5,
+              borderColor: colors.controlStroke,
+              borderTopColor: colors.controlElevationTop,
+            }
+          : {}),
         transitionProperty: "colors",
         transitionDuration: motionTokens.colorDuration,
         transitionTimingFunction: motionTokens.colorEase,
       }}
       focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}
     >
-      <View class="items-center justify-center" style={{ width: 40, height: 36 }}>
-        <IconImage name={props.icon} size={16} color={colors.textPrimary} />
+      <View class="items-center justify-center" style={{ width: mac ? 34 : 40, height: mac ? 34 : 36 }}>
+        <IconImage name={props.icon} size={16} color={mac && selected() ? accentColors().text : colors.textPrimary} />
       </View>
       <If when={!props.compact()}>
         <Text
           style={{
             fontFamily: FLUENT_FONT,
-            fontSize: 14,
-            fontWeight: "normal",
+            fontSize: mac ? 13.5 : 14,
+            fontWeight: mac && selected() ? "600" : "normal",
             color: colors.textPrimary,
           }}
         >
@@ -226,18 +236,20 @@ export function SettingsContent() {
     });
   };
 
-  // Adaptive NavigationView pane: expanded 260px on wide windows, 48px compact rail below 960px.
+  const mac = isMac();
+  // Adaptive NavigationView pane: expanded 260px on Windows (232px macOS floating glass sidebar), compact rail below 960px.
   const winWidth = signal(1100);
   const compact = () => winWidth() < 960;
-  const paneWidth = () => (compact() ? 48 : 260);
-  const captionInset = () => Math.max(138, (win.titleBar?.().right ?? 0) + 4);
+  const paneWidth = () => (compact() ? (mac ? 56 : 48) : (mac ? 236 : 260));
+  const captionInsetRight = () => (mac ? 20 : Math.max(138, (win.titleBar?.().right ?? 0) + 4));
+  const captionInsetLeft = () => (mac ? Math.max(82, (win.titleBar?.().left ?? 0) + 12) : 20);
   // Responsive search width: 440px when wide, smoothly shrinking on narrow windows (640-960px).
-  const searchWidth = () => Math.min(440, Math.max(200, winWidth() - 320));
+  const searchWidth = () => Math.min(mac ? 360 : 440, Math.max(200, winWidth() - 340));
   const searchLeft = () => {
     const w = searchWidth();
     const centered = (winWidth() - w) / 2;
-    const minLeft = 108;
-    const maxLeft = Math.max(minLeft, winWidth() - captionInset() - w - 12);
+    const minLeft = mac ? paneWidth() + 24 : 108;
+    const maxLeft = Math.max(minLeft, winWidth() - captionInsetRight() - w - 12);
     return Math.round(Math.max(minLeft, Math.min(centered, maxLeft)));
   };
 
@@ -306,30 +318,32 @@ export function SettingsContent() {
   return (
     <View
       class="flex-1"
-      style={{ backgroundColor: "transparent", position: "relative" }}
+      macos={macWindowBackdrop("underWindowBackground")}
+      style={[
+        { backgroundColor: "transparent", position: "relative" },
+        mac ? macGlassStyle("window") : undefined,
+      ]}
       onLayout={(e: any) => {
         const width = e?.bounds?.size?.width;
         if (width && Math.abs(width - winWidth()) > 1) winWidth.set(width);
       }}
     >
-      {/* WinUI 3 custom TitleBar (48px, matching titleBar={{ style:"hidden", height:48 }}):
-          app icon + name on the left, responsive AutoSuggestBox centered without colliding
-          with the right caption buttons even at 640px minWidth. */}
+      {/* TitleBar strip: Windows clears right caption buttons; macOS clears left traffic lights. */}
       <View
         class="flex-row items-center"
         desktop={{ windowDrag: true }}
-        style={{ height: 48, paddingLeft: 20, paddingRight: captionInset(), position: "relative" }}
+        style={{ height: mac ? 52 : 48, paddingLeft: captionInsetLeft(), paddingRight: captionInsetRight(), position: "relative" }}
       >
         <View class="flex-row items-center">
           <IconImage name="logo" size={16} />
-          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, color: colors.textPrimary, marginLeft: 10 }}>翻译设置</Text>
+          <Text style={{ fontFamily: FLUENT_FONT, fontSize: 13, fontWeight: mac ? "600" : "normal", color: colors.textPrimary, marginLeft: 10 }}>翻译设置</Text>
         </View>
         <View
           desktop={{ windowDrag: false }}
           style={{
             position: "absolute",
             left: searchLeft(),
-            top: 8,
+            top: mac ? 10 : 8,
           }}
         >
           <SettingsSearch
@@ -344,23 +358,37 @@ export function SettingsContent() {
       </View>
 
       <View class="flex-1 flex-row">
-        {/* NavigationView left pane: 8px horizontal inset keeps all 4 corners
-            of the selected capsule intact, aligning icons cleanly on x=20. */}
-        <View style={{ width: paneWidth(), paddingBottom: 12 }}>
+        {/* Left Navigation pane: Windows uses WinUI 3 NavigationView with animated
+            vertical accent pill; macOS uses a floating Liquid Glass sidebar container. */}
+        <View
+          style={[
+            { width: paneWidth(), paddingBottom: 12 },
+            mac
+              ? {
+                  ...macGlassStyle("sidebar", 16),
+                  marginLeft: 10,
+                  marginBottom: 10,
+                  paddingTop: 8,
+                }
+              : undefined,
+          ]}
+        >
           <View style={{ marginTop: 4, position: "relative" }}>
-            <View
-              style={{
-                position: "absolute",
-                left: compact() ? 4 : 8,
-                top: 12,
-                width: 3,
-                height: 16,
-                borderRadius: 2,
-                backgroundColor: accentColors().defaultFill,
-                transformOrigin: "top",
-                transform: [{ translateY: pillTop }, { scaleY: pillScale }],
-              }}
-            />
+            <If when={!mac}>
+              <View
+                style={{
+                  position: "absolute",
+                  left: compact() ? 4 : 8,
+                  top: 12,
+                  width: 3,
+                  height: 16,
+                  borderRadius: 2,
+                  backgroundColor: accentColors().defaultFill,
+                  transformOrigin: "top",
+                  transform: [{ translateY: pillTop }, { scaleY: pillScale }],
+                }}
+              />
+            </If>
             <NavItem page="general" current={() => page()} icon="settings" label="通用" compact={compact} onSelect={selectPage} />
             <NavItem page="channels" current={() => page()} icon="plug" label="翻译渠道" compact={compact} onSelect={selectPage} />
             <NavItem page="reading" current={() => page()} icon="sparkle" label="阅读与 AI" compact={compact} onSelect={selectPage} />

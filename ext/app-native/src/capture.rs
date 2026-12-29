@@ -11,7 +11,34 @@ pub(super) fn cursor_position_impl() -> Result<String, String> {
         }
         return Ok(json!({"x": point.x, "y": point.y}).to_string());
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct CGPoint {
+            x: f64,
+            y: f64,
+        }
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGEventCreate(source: *const std::ffi::c_void) -> *const std::ffi::c_void;
+            fn CGEventGetLocation(event: *const std::ffi::c_void) -> CGPoint;
+        }
+        #[link(name = "CoreFoundation", kind = "framework")]
+        unsafe extern "C" {
+            fn CFRelease(cf: *const std::ffi::c_void);
+        }
+        unsafe {
+            let ev = CGEventCreate(std::ptr::null());
+            if ev.is_null() {
+                return Err("CGEventCreate failed".to_owned());
+            }
+            let pt = CGEventGetLocation(ev);
+            CFRelease(ev);
+            return Ok(json!({"x": pt.x.round() as i64, "y": pt.y.round() as i64}).to_string());
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         Err("unsupported".to_owned())
     }
@@ -83,6 +110,8 @@ pub(super) fn screenshot_impl(index: i32) -> Result<String, String> {
     }
     let mut slot = SHOT.lock().map_err(|_| "shot busy")?;
     slot.take();
+    #[cfg(not(windows))]
+    let _ = std::fs::remove_file(&path);
     let mut file = options.open(&path).map_err(|e| e.to_string())?;
     file.write_all(&bytes).map_err(|e| e.to_string())?;
     *slot = Some(file);

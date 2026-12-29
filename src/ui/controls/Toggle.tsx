@@ -1,6 +1,84 @@
 import { metrics, motionTokens, COLOR_TRANSITION } from "./Buttons";
 import { Easing, Text, View, createAnimatedValue, effect } from "nsh";
 import { FLUENT_FONT, accentColors, colors } from "../fluent";
+import { isMac } from "../platform";
+
+/** Native macOS HIG Switch (38x22 capsule, elevated white thumb, smooth slide). */
+function MacToggle(props: { value: () => boolean; onChange: (value: boolean) => void; label?: string }) {
+  const thumbX = createAnimatedValue(props.value() ? 16 : 0);
+  const trackOpacity = createAnimatedValue(props.value() ? 1 : 0);
+  let mounted = false;
+  effect(() => {
+    const on = props.value();
+    if (!mounted) {
+      mounted = true;
+      thumbX.set(on ? 16 : 0);
+      trackOpacity.set(on ? 1 : 0);
+      return;
+    }
+    const ease = Easing.bezier(0.22, 1, 0.36, 1);
+    thumbX.timing(on ? 16 : 0, { duration: 200, easing: ease });
+    trackOpacity.timing(on ? 1 : 0, { duration: 160, easing: "linear" });
+  });
+  return (
+    <View
+      role="button"
+      accessibilityLabel={props.label ?? "开关"}
+      accessibilityState={{ checked: props.value() }}
+      onPress={() => props.onChange(!props.value())}
+      style={{
+        width: 38,
+        height: 22,
+        borderRadius: 11,
+        borderCurve: "continuous",
+        position: "relative",
+      }}
+      focusVisibleStyle={{ borderWidth: 2, borderColor: colors.focusOuter }}
+    >
+      <View
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 38,
+          height: 22,
+          borderRadius: 11,
+          backgroundColor: colors.controlAltFill,
+          borderWidth: 0.5,
+          borderColor: colors.controlStroke,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 38,
+          height: 22,
+          borderRadius: 11,
+          backgroundColor: accentColors().defaultFill,
+          opacity: trackOpacity,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          left: 2,
+          top: 2,
+          width: 18,
+          height: 18,
+          borderRadius: 9,
+          backgroundColor: "#FFFFFF",
+          boxShadow: [
+            { x: 0, y: 1, blur: 3, color: "rgba(0,0,0,0.28)" },
+            { x: 0, y: 0.5, blur: 1, color: "rgba(0,0,0,0.16)" },
+          ],
+          transform: [{ translateX: thumbX }],
+        }}
+      />
+    </View>
+  );
+}
 
 /** A WinUI ToggleSwitch, metrics and states straight from the XAML template
  * (ToggleSwitch_themeresources.xaml, the perf2026 revision which is what the
@@ -33,6 +111,9 @@ import { FLUENT_FONT, accentColors, colors } from "../fluent";
  * channel's current value, so interrupts stay continuous exactly like
  * XAML re-entering a visual state mid-flight. */
 export function FluentToggle(props: { value: () => boolean; onChange: (value: boolean) => void; label?: string; bare?: boolean }) {
+  if (isMac()) {
+    return <MacToggle value={props.value} onChange={props.onChange} label={props.label} />;
+  }
   const FAST = motionTokens.fasterDuration;
   const spline = Easing.bezier(0, 0, 0, 1);
   // Three scalar drivers, each 0..1: the checked position, the press

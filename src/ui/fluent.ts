@@ -1,15 +1,17 @@
-// WinUI 3 / Fluent 2 design tokens for both Dark and Light themes.
-// Every value is sourced directly from microsoft-ui-xaml's theme resources
-// (controls/dev/CommonStyles/Common_themeresources_any.xaml Default & Light
-// dictionaries) rather than approximations.
-// The accent comes live from the user's Windows palette through the Rust
-// extension: Dark maps AccentFillColorDefault to SystemAccentColorLight2 and
-// AccentTextFillColorPrimary to Light3; Light maps AccentFillColorDefault to
-// Dark1 and AccentTextFillColorPrimary to Dark2.
-import { signal, colorScheme } from "nsh";
+// Dual-platform native design tokens:
+// - Windows: exact WinUI 3 / Fluent 2 XAML Common_themeresources_any.xaml values
+//   with live system accent ramp read from the Windows Registry.
+// - macOS: native Apple HIG & Liquid Glass (macOS 26+) calibrated tokens with
+//   live system accent color from NSH's reactive `accentColor()`.
+import { accentColor, colorScheme, signal } from "nsh";
 import { Sys } from "app-native";
+import { isMac } from "./platform";
 
-export const FLUENT_FONT = "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif";
+export const WINUI_FONT = "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif";
+export const MACOS_FONT = "-apple-system, BlinkMacSystemFont, PingFang SC, Hiragino Sans GB, sans-serif";
+
+/** Active system UI font family for the current OS. */
+export const FLUENT_FONT: string = isMac() ? MACOS_FONT : WINUI_FONT;
 
 export interface AccentPalette {
   light3: string;
@@ -35,21 +37,23 @@ const FALLBACK_ACCENT: AccentPalette = {
 
 export const accent = signal<AccentPalette>(FALLBACK_ACCENT);
 
-try {
-  void Sys.accentColors().then((raw) => {
-    try {
-      const parsed = JSON.parse(raw) as AccentPalette;
-      if (typeof parsed.light1 === "string") accent.set(parsed);
-    } catch {
-      // Keep the fallback.
-    }
-  }).catch(() => {});
-} catch {
-  // Platform without the extension bridge.
+if (!isMac()) {
+  try {
+    void Sys.accentColors().then((raw) => {
+      try {
+        const parsed = JSON.parse(raw) as AccentPalette;
+        if (typeof parsed.light1 === "string") accent.set(parsed);
+      } catch {
+        // Keep the fallback.
+      }
+    }).catch(() => {});
+  } catch {
+    // Platform without the extension bridge.
+  }
 }
 
 /** WinUI 3 Dark theme tokens — exact Common_themeresources_any.xaml Default values. */
-const dark = {
+const winDark = {
   // Text
   textPrimary: "#FFFFFF",
   textSecondary: "rgba(255,255,255,0.773)", // #C5FFFFFF
@@ -77,8 +81,6 @@ const dark = {
   // Strokes
   controlStroke: "rgba(255,255,255,0.071)",          // #12FFFFFF
   controlStrokeSecondary: "rgba(255,255,255,0.094)", // #18FFFFFF
-  // ControlElevationBorderBrush: in Dark, top edge catches light (Secondary),
-  // bottom edge is Default; in Light, ScaleY=-1 flips the shadow to the bottom.
   controlElevationTop: "rgba(255,255,255,0.094)",
   controlElevationBottom: "rgba(255,255,255,0.071)",
   controlStrokeOnAccent: "rgba(255,255,255,0.078)",        // #14FFFFFF
@@ -106,8 +108,6 @@ const dark = {
   subtlePressed: "rgba(255,255,255,0.039)",
   flyoutFill: "#2C2C2C",
   acrylicInApp: "rgba(32,32,32,0.88)",
-  // Subtle lifted surface for the input band over dark Mica (#202020) so it has
-  // clear visual separation matching Light mode's translucent white band.
   layerOnAcrylic: "rgba(255,255,255,0.036)",
   // Status — exact XAML SystemFillColor*
   systemError: "#FF99A4",
@@ -125,8 +125,7 @@ const dark = {
 };
 
 /** WinUI 3 Light theme tokens — exact Common_themeresources_any.xaml Light values. */
-const light: typeof dark = {
-  // Text
+const winLight: typeof winDark = {
   textPrimary: "rgba(0,0,0,0.895)",         // #E4000000
   textSecondary: "rgba(0,0,0,0.619)",       // #9E000000
   textTertiary: "rgba(0,0,0,0.447)",        // #72000000
@@ -134,7 +133,6 @@ const light: typeof dark = {
   textInverse: "#FFFFFF",
   textOnAccent: "#FFFFFF",
   textOnAccentSecondary: "rgba(255,255,255,0.702)", // #B3FFFFFF
-  // Control fills
   controlFill: "rgba(255,255,255,0.702)",           // #B3FFFFFF
   controlFillHover: "rgba(249,249,249,0.502)",      // #80F9F9F9
   controlFillPressed: "rgba(249,249,249,0.302)",    // #4DF9F9F9
@@ -144,16 +142,12 @@ const light: typeof dark = {
   controlStrongFill: "rgba(0,0,0,0.447)",           // #72000000
   controlStrongFillDisabled: "rgba(0,0,0,0.318)",   // #51000000
   controlSolid: "#FFFFFF",
-  // Alt fills
   controlAltFill: "rgba(0,0,0,0.024)",              // #06000000
   controlAltFillHover: "rgba(0,0,0,0.059)",         // #0F000000
   controlAltFillPressed: "rgba(0,0,0,0.094)",       // #18000000
-  // Pre-blended ToggleSwitch off-knob color (TextFillColorSecondary over light track)
   toggleOffKnob: "#5C5C5C",
-  // Strokes
   controlStroke: "rgba(0,0,0,0.059)",               // #0F000000
   controlStrokeSecondary: "rgba(0,0,0,0.161)",      // #29000000
-  // Light ControlElevationBorderBrush flips Secondary to the bottom edge.
   controlElevationTop: "rgba(0,0,0,0.059)",
   controlElevationBottom: "rgba(0,0,0,0.161)",
   controlStrokeOnAccent: "rgba(255,255,255,0.078)", // #14FFFFFF
@@ -166,7 +160,6 @@ const light: typeof dark = {
   flyoutStroke: "rgba(0,0,0,0.059)",                // #0F000000
   focusOuter: "rgba(0,0,0,0.895)",                  // #E4000000
   focusInner: "rgba(255,255,255,0.702)",            // #B3FFFFFF
-  // Surfaces
   layerFill: "rgba(255,255,255,0.502)",             // #80FFFFFF
   solidBase: "#F3F3F3",
   solidSecondary: "#EEEEEE",
@@ -174,7 +167,6 @@ const light: typeof dark = {
   solidQuarternary: "#FFFFFF",
   cardFill: "rgba(255,255,255,0.702)",              // #B3FFFFFF
   cardFillSecondary: "rgba(246,246,246,0.502)",     // #80F6F6F6
-  // SubtleFill ramp
   subtleFillSecondary: "rgba(0,0,0,0.035)",         // #09000000
   subtleFillTertiary: "rgba(0,0,0,0.024)",          // #06000000
   subtleHover: "rgba(0,0,0,0.035)",
@@ -182,7 +174,6 @@ const light: typeof dark = {
   flyoutFill: "#F9F9F9",
   acrylicInApp: "rgba(252,252,252,0.92)",
   layerOnAcrylic: "rgba(255,255,255,0.38)",
-  // Status — exact XAML Light SystemFillColor*
   systemError: "#C42B1C",
   systemSuccess: "#0F7B0F",
   systemCaution: "#9D5D00",
@@ -190,28 +181,174 @@ const light: typeof dark = {
   systemSuccessBackground: "#DFF6DD",
   systemCautionBackground: "#FFF4CE",
   systemErrorBackground: "#FDE7E9",
-  // Subtle destructive button surface
   destructiveFill: "rgba(196,43,28,0.07)",
   destructiveFillHover: "rgba(196,43,28,0.12)",
   destructiveFillPressed: "rgba(196,43,28,0.05)",
   destructiveStroke: "rgba(196,43,28,0.22)",
 };
 
-export const colors: typeof dark = Object.defineProperties(
-  {} as typeof dark,
+/** macOS Dark (Liquid Glass / HIG) tokens — luminous glass rims and clean Apple contrast. */
+const macDark: typeof winDark = {
+  textPrimary: "rgba(255,255,255,0.94)",
+  textSecondary: "rgba(255,255,255,0.66)",
+  textTertiary: "rgba(255,255,255,0.44)",
+  textDisabled: "rgba(255,255,255,0.28)",
+  textInverse: "rgba(0,0,0,0.88)",
+  textOnAccent: "#FFFFFF",
+  textOnAccentSecondary: "rgba(255,255,255,0.78)",
+  controlFill: "rgba(255,255,255,0.085)",
+  controlFillHover: "rgba(255,255,255,0.13)",
+  controlFillPressed: "rgba(255,255,255,0.055)",
+  controlFillDisabled: "rgba(255,255,255,0.04)",
+  controlInputFill: "rgba(255,255,255,0.075)",
+  controlInputActive: "rgba(28,28,32,0.72)",
+  controlStrongFill: "rgba(255,255,255,0.42)",
+  controlStrongFillDisabled: "rgba(255,255,255,0.20)",
+  controlSolid: "#3A3A3C",
+  controlAltFill: "rgba(255,255,255,0.16)",
+  controlAltFillHover: "rgba(255,255,255,0.22)",
+  controlAltFillPressed: "rgba(255,255,255,0.12)",
+  toggleOffKnob: "#FFFFFF",
+  controlStroke: "rgba(255,255,255,0.12)",
+  controlStrokeSecondary: "rgba(255,255,255,0.16)",
+  controlElevationTop: "rgba(255,255,255,0.20)",
+  controlElevationBottom: "rgba(255,255,255,0.08)",
+  controlStrokeOnAccent: "rgba(255,255,255,0.18)",
+  controlStrokeOnAccentBottom: "rgba(0,0,0,0.22)",
+  controlStrokeStrong: "rgba(255,255,255,0.34)",
+  cardStroke: "rgba(255,255,255,0.11)",
+  expanderDivider: "rgba(255,255,255,0.09)",
+  dividerStroke: "rgba(255,255,255,0.095)",
+  surfaceStroke: "rgba(255,255,255,0.14)",
+  flyoutStroke: "rgba(255,255,255,0.16)",
+  focusOuter: "rgba(10,132,255,0.75)",
+  focusInner: "rgba(0,0,0,0.5)",
+  layerFill: "rgba(255,255,255,0.055)",
+  solidBase: "#1E1E22",
+  solidSecondary: "#18181B",
+  solidTertiary: "#26262B",
+  solidQuarternary: "#2C2C32",
+  cardFill: "rgba(255,255,255,0.068)",
+  cardFillSecondary: "rgba(255,255,255,0.042)",
+  subtleFillSecondary: "rgba(255,255,255,0.095)",
+  subtleFillTertiary: "rgba(255,255,255,0.06)",
+  subtleHover: "rgba(255,255,255,0.095)",
+  subtlePressed: "rgba(255,255,255,0.06)",
+  flyoutFill: "rgba(32,32,36,0.78)",
+  acrylicInApp: "rgba(28,28,32,0.82)",
+  layerOnAcrylic: "rgba(255,255,255,0.05)",
+  systemError: "#FF453A",
+  systemSuccess: "#30D158",
+  systemCaution: "#FFD60A",
+  systemAttentionBackground: "rgba(10,132,255,0.14)",
+  systemSuccessBackground: "rgba(48,209,88,0.15)",
+  systemCautionBackground: "rgba(255,214,10,0.15)",
+  systemErrorBackground: "rgba(255,69,58,0.16)",
+  destructiveFill: "rgba(255,69,58,0.14)",
+  destructiveFillHover: "rgba(255,69,58,0.22)",
+  destructiveFillPressed: "rgba(255,69,58,0.10)",
+  destructiveStroke: "rgba(255,69,58,0.32)",
+};
+
+/** macOS Light (Liquid Glass / HIG) tokens — crisp translucent glass surfaces & hairline rims. */
+const macLight: typeof winDark = {
+  textPrimary: "rgba(0,0,0,0.88)",
+  textSecondary: "rgba(0,0,0,0.58)",
+  textTertiary: "rgba(0,0,0,0.40)",
+  textDisabled: "rgba(0,0,0,0.26)",
+  textInverse: "#FFFFFF",
+  textOnAccent: "#FFFFFF",
+  textOnAccentSecondary: "rgba(255,255,255,0.82)",
+  controlFill: "rgba(255,255,255,0.72)",
+  controlFillHover: "rgba(255,255,255,0.88)",
+  controlFillPressed: "rgba(235,235,240,0.78)",
+  controlFillDisabled: "rgba(255,255,255,0.38)",
+  controlInputFill: "rgba(255,255,255,0.68)",
+  controlInputActive: "rgba(255,255,255,0.92)",
+  controlStrongFill: "rgba(0,0,0,0.30)",
+  controlStrongFillDisabled: "rgba(0,0,0,0.16)",
+  controlSolid: "#FFFFFF",
+  controlAltFill: "rgba(0,0,0,0.12)",
+  controlAltFillHover: "rgba(0,0,0,0.16)",
+  controlAltFillPressed: "rgba(0,0,0,0.20)",
+  toggleOffKnob: "#FFFFFF",
+  controlStroke: "rgba(0,0,0,0.085)",
+  controlStrokeSecondary: "rgba(0,0,0,0.12)",
+  controlElevationTop: "rgba(255,255,255,0.92)",
+  controlElevationBottom: "rgba(0,0,0,0.12)",
+  controlStrokeOnAccent: "rgba(255,255,255,0.24)",
+  controlStrokeOnAccentBottom: "rgba(0,0,0,0.18)",
+  controlStrokeStrong: "rgba(0,0,0,0.24)",
+  cardStroke: "rgba(0,0,0,0.075)",
+  expanderDivider: "rgba(0,0,0,0.065)",
+  dividerStroke: "rgba(0,0,0,0.075)",
+  surfaceStroke: "rgba(0,0,0,0.10)",
+  flyoutStroke: "rgba(0,0,0,0.10)",
+  focusOuter: "rgba(0,122,255,0.65)",
+  focusInner: "rgba(255,255,255,0.85)",
+  layerFill: "rgba(255,255,255,0.52)",
+  solidBase: "#F5F5F7",
+  solidSecondary: "#ECECEF",
+  solidTertiary: "#FFFFFF",
+  solidQuarternary: "#FFFFFF",
+  cardFill: "rgba(255,255,255,0.62)",
+  cardFillSecondary: "rgba(255,255,255,0.44)",
+  subtleFillSecondary: "rgba(0,0,0,0.055)",
+  subtleFillTertiary: "rgba(0,0,0,0.085)",
+  subtleHover: "rgba(0,0,0,0.055)",
+  subtlePressed: "rgba(0,0,0,0.085)",
+  flyoutFill: "rgba(252,252,254,0.82)",
+  acrylicInApp: "rgba(250,250,252,0.86)",
+  layerOnAcrylic: "rgba(255,255,255,0.42)",
+  systemError: "#FF3B30",
+  systemSuccess: "#34C759",
+  systemCaution: "#FF9F0A",
+  systemAttentionBackground: "rgba(0,122,255,0.09)",
+  systemSuccessBackground: "rgba(52,199,89,0.12)",
+  systemCautionBackground: "rgba(255,159,10,0.13)",
+  systemErrorBackground: "rgba(255,59,48,0.11)",
+  destructiveFill: "rgba(255,59,48,0.09)",
+  destructiveFillHover: "rgba(255,59,48,0.15)",
+  destructiveFillPressed: "rgba(255,59,48,0.06)",
+  destructiveStroke: "rgba(255,59,48,0.26)",
+};
+
+function activePalette(): typeof winDark {
+  const light = colorScheme() === "light";
+  if (isMac()) return light ? macLight : macDark;
+  return light ? winLight : winDark;
+}
+
+export const colors: typeof winDark = Object.defineProperties(
+  {} as typeof winDark,
   Object.fromEntries(
-    Object.keys(dark).map((k) => [
+    Object.keys(winDark).map((k) => [
       k,
       {
         enumerable: true,
-        get: () => (colorScheme() === "light" ? light : dark)[k as keyof typeof dark],
+        get: () => activePalette()[k as keyof typeof winDark],
       },
     ]),
   ),
 );
 
-/** The accent ramp resolved for the active color scheme. */
+function withHexAlpha(hex: string, alphaHex: string): string {
+  return /^#[0-9a-fA-F]{6}$/.test(hex) ? `${hex}${alphaHex}` : hex;
+}
+
+/** The accent ramp resolved for the active OS and color scheme. */
 export function accentColors() {
+  if (isMac()) {
+    const light = colorScheme() === "light";
+    const sys = accentColor() || (light ? "#007AFF" : "#0A84FF");
+    return {
+      defaultFill: sys,
+      hoverFill: withHexAlpha(sys, "E6"),
+      pressedFill: withHexAlpha(sys, "CC"),
+      disabledFill: light ? "rgba(0,0,0,0.18)" : "rgba(255,255,255,0.16)",
+      text: sys,
+    };
+  }
   const palette = accent();
   if (colorScheme() === "light") {
     return {
@@ -232,6 +369,13 @@ export function accentColors() {
 }
 
 export const radii = {
-  control: 4,
-  overlay: 8,
+  get control() {
+    return isMac() ? 8 : 4;
+  },
+  get card() {
+    return isMac() ? 12 : 4;
+  },
+  get overlay() {
+    return isMac() ? 14 : 8;
+  },
 };

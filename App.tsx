@@ -13,7 +13,8 @@ import { CaptureContent } from "./src/ui/CaptureContent";
 import { DropdownWindowHost } from "./src/ui/DropdownWindow";
 import { SettingsContent } from "./src/ui/SettingsContent";
 import { TranslateWindowContent } from "./src/ui/TranslateWindow";
-import { TRAY_ICON_URI } from "./src/trayIcon";
+import { trayIconUri } from "./src/trayIcon";
+import { isMac, isMacLiquidGlass } from "./src/ui/platform";
 
 /** Registers the configured global hotkeys, re-registering on edits. */
 function useGlobalShortcuts(): void {
@@ -73,7 +74,7 @@ function useTray(): void {
           ? "更新已就绪（重启生效）"
           : "检查更新";
     Tray.set({
-      icon: TRAY_ICON_URI,
+      icon: trayIconUri(),
       tooltip: "翻译",
       onClick: () => showInputWindow(),
       menu: [
@@ -222,31 +223,24 @@ function App() {
   useLifecycle();
   useGlobalShortcuts();
   useTray();
-  suppressZombieShell();
+  if (!isMac()) suppressZombieShell();
+  const mac = isMac();
+  const macGlass = isMacLiquidGlass();
   return (
     <>
       <SettingsOpenGuard />
       <Window
         id="translate"
-        // The one translation window: a small ordinary Windows window with
-        // the system's frame — the DWM rounding, the system shadow and Mica
-        // all ride on that frame, the exact construction Windows 11 Settings
-        // and PowerToys use, and the look this window had when its material
-        // was praised. The frameless-flyout construction was abandoned: no
-        // frameless arrangement reproduces the depth of the real frame, and
-        // the user picked the real frame's material over the imitation.
         kind="normal"
         title="翻译"
         taskbar={false}
         level="floating"
-        // Mica, the window material — what Windows 11 Settings runs behind
-        // its content. With the frame back, the system composes it correctly
-        // edge to edge, title strip included.
-        backdrop="window"
-        // The title strip is ours (icon, title, settings gear, pin) but the
-        // system's caption buttons still overlay its right end — the same
-        // hidden-titlebar arrangement PowerToys Settings ships.
-        titleBar={{ style: "hidden", height: 36 }}
+        // Windows: Mica ("window") over framed window.
+        // macOS 26+: transparent window so root view renders native Apple Liquid Glass (`glassEffect`).
+        // macOS 14-15: transparent + native AppKit `popover` backdrop (and `hudWindow` view vibrancy).
+        transparent={mac}
+        backdrop={mac ? (macGlass ? undefined : "popover") : "window"}
+        titleBar={{ style: "hidden", height: mac ? 38 : 36 }}
         open={transOpen()}
         onOpenChange={({ open }) => transOpen.set(open)}
         // The caption close must HIDE, not destroy: a destroyed shell takes
@@ -284,17 +278,17 @@ function App() {
           if (!open) scheduleMemoryTrim();
         }}
         closeOnEscape
-        // Windows 11 Settings / PowerToys settings both run Mica — the
-        // window material — behind their content. Without it the pane is
-        // a flat near-black that misses the tinted depth of the real thing.
-        backdrop="window"
+        // Windows 11 Settings / PowerToys: Mica ("window").
+        // macOS 26+: transparent Liquid Glass shell; macOS 14-15: AppKit sidebar vibrancy.
+        transparent={mac}
+        backdrop={mac ? (macGlass ? undefined : "sidebar") : "window"}
         defaultPosition="center"
         // PowerToys' settings window opens wide enough for the expanded
         // 320px NavigationView pane: its ExpandedModeThresholdWidth is
         // 1007, so the default clears it and the pane adapts live.
         defaultSize={{ width: 1100, height: 700 }}
         minSize={{ width: 640, height: 480 }}
-        titleBar={{ style: "hidden", height: 48 }}
+        titleBar={{ style: "hidden", height: mac ? 52 : 48 }}
       >
         <SettingsContent />
       </Window>

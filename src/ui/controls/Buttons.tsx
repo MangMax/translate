@@ -2,6 +2,7 @@ import { Image, Text, View } from "nsh";
 import { Tooltip } from "nsh/base";
 import { FLUENT_FONT, accentColors, colors, radii } from "../fluent";
 import { icon } from "../icons";
+import { isMac, macGlassStyle } from "../platform";
 
 /** WinUI's control-level motion, shared so every control agrees. Durations
  * and the easing are the exact XAML theme values: fast animations run 83ms
@@ -31,24 +32,28 @@ export function IconImage(props: { name: string; size?: number; color?: string }
  * NSH 0.11+ requires a Tooltip element for `tooltip` props instead of raw strings. */
 export function fluentTooltip(text?: string) {
   if (!text) return undefined;
+  const mac = isMac();
   return (
     <Tooltip
       delay={450}
-      style={{
-        maxWidth: 320,
-        paddingLeft: 9,
-        paddingRight: 9,
-        paddingTop: 6,
-        paddingBottom: 7,
-        borderRadius: radii.control,
-        borderWidth: 1,
-        borderColor: colors.flyoutStroke,
-        backgroundColor: colors.flyoutFill,
-        boxShadow: [
-          { x: 0, y: 4, blur: 12, color: "rgba(0,0,0,0.22)" },
-          { x: 0, y: 1, blur: 3, color: "rgba(0,0,0,0.14)" },
-        ],
-      }}
+      style={[
+        {
+          maxWidth: 320,
+          paddingLeft: 9,
+          paddingRight: 9,
+          paddingTop: 6,
+          paddingBottom: 7,
+          borderRadius: mac ? 8 : radii.control,
+          borderWidth: mac ? 0.5 : 1,
+          borderColor: colors.flyoutStroke,
+          backgroundColor: colors.flyoutFill,
+          boxShadow: [
+            { x: 0, y: 4, blur: 12, color: "rgba(0,0,0,0.22)" },
+            { x: 0, y: 1, blur: 3, color: "rgba(0,0,0,0.14)" },
+          ],
+        },
+        mac ? macGlassStyle("popover", 8) : undefined,
+      ]}
     >
       <Text style={{ fontFamily: FLUENT_FONT, fontSize: 12, lineHeight: 16, color: colors.textPrimary }}>
         {text}
@@ -150,8 +155,9 @@ export function FluentButton(props: {
         paddingBottom: 5,
         gap: 6,
         borderRadius: radii.control,
+        ...(isMac() ? { borderCurve: "continuous" as const } : {}),
         backgroundColor: bgRest,
-        borderWidth: 1,
+        borderWidth: isMac() ? 0.5 : 1,
         ...border,
       }, COLOR_TRANSITION]}
       hoverStyle={props.disabled ? undefined : { backgroundColor: bgHover }}
@@ -210,6 +216,7 @@ export function IconButton(props: {
         width: box,
         height: box,
         borderRadius: radii.control,
+        ...(isMac() ? { borderCurve: "continuous" as const } : {}),
         backgroundColor: props.active ? colors.subtleHover : "transparent",
         opacity: props.disabled ? 0.4 : 1,
       }, COLOR_TRANSITION]}

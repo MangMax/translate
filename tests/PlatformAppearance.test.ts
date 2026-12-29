@@ -1,0 +1,76 @@
+import { describe, expect, test } from "nsh/test";
+import { MAC_TRAY_ICON_URI, TRAY_ICON_URI, trayIconUri } from "../src/trayIcon";
+import { radii } from "../src/ui/fluent";
+import {
+  formatShortcut,
+  isMac,
+  isMacLiquidGlass,
+  isMacPreLiquid,
+  macGlassStyle,
+  macWindowBackdrop,
+  setPlatformOverrideForTest,
+} from "../src/ui/platform";
+import { keystrokeKeys } from "../src/ui/settings/HotkeyDialog";
+
+describe("dual-platform native appearance", () => {
+  test("Windows keeps exact WinUI 3 radii, tray PNG, and empty macOS glass hooks", () => {
+    setPlatformOverrideForTest({ os: "windows", version: "10.0.22631" });
+    try {
+      expect(isMac()).toBe(false);
+      expect(isMacLiquidGlass()).toBe(false);
+      expect(radii.control).toBe(4);
+      expect(radii.card).toBe(4);
+      expect(radii.overlay).toBe(8);
+      expect(macWindowBackdrop("hudWindow")).toBe(undefined);
+      expect(Object.keys(macGlassStyle("window")).length).toBe(0);
+      expect(formatShortcut("ctrl+alt+c")).toBe("Ctrl+Alt+C");
+      expect(keystrokeKeys("ctrl+alt+c")).toEqual(["Ctrl", "Alt", "C"]);
+      expect(trayIconUri()).toBe(TRAY_ICON_URI);
+    } finally {
+      setPlatformOverrideForTest(null);
+    }
+  });
+
+  test("macOS 26+ enables Liquid Glass without explicit backdrop override", () => {
+    setPlatformOverrideForTest({ os: "macos", version: "27.2.1" });
+    try {
+      expect(isMac()).toBe(true);
+      expect(isMacLiquidGlass()).toBe(true);
+      expect(isMacPreLiquid()).toBe(false);
+      expect(radii.control).toBe(8);
+      expect(radii.card).toBe(12);
+      expect(radii.overlay).toBe(14);
+      // Explicit macos.backdrop would override glassEffect on macOS 26+, so it must be undefined.
+      expect(macWindowBackdrop("hudWindow")).toBe(undefined);
+      const winGlass = macGlassStyle("window");
+      expect(winGlass.glassEffect).toBe("regular");
+      expect(winGlass.borderCurve).toBe("continuous");
+      expect(typeof winGlass.glassTintColor).toBe("string");
+      const sidebar = macGlassStyle("sidebar");
+      expect(sidebar.glassEffect).toBe("regular");
+      expect(sidebar.borderCurve).toBe("continuous");
+      expect(formatShortcut("ctrl+alt+c")).toBe("⌃⌥C");
+      expect(keystrokeKeys("meta+shift+s")).toEqual(["⌘", "⇧", "S"]);
+      expect(trayIconUri()).toBe(MAC_TRAY_ICON_URI);
+    } finally {
+      setPlatformOverrideForTest(null);
+    }
+  });
+
+  test("macOS 15 falls back to behindWindow NSVisualEffectView backdrop", () => {
+    setPlatformOverrideForTest({ os: "macos", version: "15.4" });
+    try {
+      expect(isMac()).toBe(true);
+      expect(isMacLiquidGlass()).toBe(false);
+      expect(isMacPreLiquid()).toBe(true);
+      const backdrop = macWindowBackdrop("underWindowBackground");
+      expect(backdrop?.backdrop.blending).toBe("behindWindow");
+      expect(backdrop?.backdrop.material).toBe("underWindowBackground");
+      const winGlass = macGlassStyle("window");
+      expect(winGlass.glassEffect).toBe(undefined);
+      expect(typeof winGlass.backdropFilter).toBe("string");
+    } finally {
+      setPlatformOverrideForTest(null);
+    }
+  });
+});

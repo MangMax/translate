@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { LANGUAGES, languageName } from "../../languages";
 import { FLUENT_FONT, FluentCard, FluentToggle, IconImage, WinUISelect, colors } from "../common";
+import { isMac } from "../platform";
 
 /** Standard right-column control width so stacked ComboBoxes align cleanly. */
 export const SETTING_CONTROL_WIDTH = 216;
@@ -23,7 +24,7 @@ export function LanguageMenu(props: { value: () => string; onSelect: (tag: strin
 /** PowerToys' SettingsGroup idiom (SettingsCardSpacing = 2 in App.xaml):
  * every row is its own card with a crisp 2px gap between siblings. */
 export function SettingsGroup(props: { children?: any }) {
-  return <View style={{ gap: 2 }}>{props.children}</View>;
+  return <View style={{ gap: isMac() ? 6 : 2 }}>{props.children}</View>;
 }
 
 /** One row = one WinUI Toolkit SettingsCard: 20px Fluent glyph + title/description
@@ -67,16 +68,17 @@ export function ToggleCard(props: { title: string; description?: string; icon?: 
 }
 
 export function GroupLabel(props: { text: string; first?: boolean }) {
+  const mac = isMac();
   return (
     <Text
       style={{
         fontFamily: FLUENT_FONT,
-        fontSize: 14,
+        fontSize: mac ? 13 : 14,
         fontWeight: "600",
-        color: colors.textPrimary,
-        marginTop: props.first ? 2 : 28,
+        color: mac ? colors.textSecondary : colors.textPrimary,
+        marginTop: props.first ? 2 : mac ? 24 : 28,
         marginBottom: 8,
-        marginLeft: 1,
+        marginLeft: mac ? 4 : 1,
       }}
     >
       {props.text}

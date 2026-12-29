@@ -4,6 +4,7 @@ import { currentWindow, displays } from "nsh/desktop";
 import { LANGUAGES, languageName } from "../../languages";
 import { dropdownLastBlurClose, dropdownRequest, type DropdownItem } from "../../state";
 import { FLUENT_FONT, accentColors, colors, radii } from "../fluent";
+import { isMac } from "../platform";
 import { displayArea, dropdownLayout } from "./dropdownLayout";
 
 /** A WinUI ComboBox/MenuFlyout picker whose popup is its own transparent
@@ -122,8 +123,9 @@ export function WinUISelect(props: {
         paddingTop: props.subtle ? 3 : 5,
         paddingBottom: props.subtle ? 5 : 7,
         borderRadius: radii.control,
+        ...(isMac() ? { borderCurve: "continuous" as const } : {}),
         backgroundColor: props.subtle ? (activeEmph() ? colors.subtleFillSecondary : "transparent") : colors.controlFill,
-        borderWidth: props.subtle ? 0 : 1,
+        borderWidth: props.subtle ? 0 : isMac() ? 0.5 : 1,
         borderColor: props.subtle ? "transparent" : colors.controlStroke,
         borderTopColor: props.subtle ? "transparent" : colors.controlElevationTop,
         borderBottomColor: props.subtle ? "transparent" : colors.controlElevationBottom,

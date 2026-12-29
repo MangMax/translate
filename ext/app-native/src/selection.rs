@@ -147,7 +147,159 @@ fn modifiers_held() -> bool {
         .any(|vk| unsafe {GetAsyncKeyState(vk.0 as i32)} < 0)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub(super) fn read_selection_impl() -> Result<String, String> {
+    use std::ffi::{c_void, CString};
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    #[link(name = "ApplicationServices", kind = "framework")]
+    unsafe extern "C" {
+        fn AXUIElementCreateSystemWide() -> *const c_void;
+        fn AXUIElementCopyAttributeValue(
+            element: *const c_void,
+            attribute: *const c_void,
+            value: *mut *const c_void,
+        ) -> i32;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            c_str: *const i8,
+            encoding: u32,
+        ) -> *const c_void;
+        fn CFStringGetLength(the_string: *const c_void) -> isize;
+        fn CFStringGetCString(
+            the_string: *const c_void,
+            buffer: *mut i8,
+            buffer_size: isize,
+            encoding: u32,
+        ) -> bool;
+        fn CFGetTypeID(cf: *const c_void) -> usize;
+        fn CFStringGetTypeID() -> usize;
+        fn CFRelease(cf: *const c_void);
+    }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventCreateKeyboardEvent(
+            source: *const c_void,
+            virtual_key: u16,
+            key_down: bool,
+        ) -> *const c_void;
+        fn CGEventSetFlags(event: *const c_void, flags: u64);
+        fn CGEventPost(tap: u32, event: *const c_void);
+    }
+
+    const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+    const K_CG_HID_EVENT_TAP: u32 = 0;
+    const K_CG_EVENT_FLAG_MASK_COMMAND: u64 = 0x0010_0000;
+    const K_VK_ANSI_C: u16 = 8;
+
+    unsafe fn cf_str(s: &str) -> *const c_void {
+        let c = CString::new(s).unwrap();
+        CFStringCreateWithCString(std::ptr::null(), c.as_ptr(), K_CF_STRING_ENCODING_UTF8)
+    }
+
+    unsafe fn ax_selected_text() -> Option<String> {
+        let sys = AXUIElementCreateSystemWide();
+        if sys.is_null() { return None; }
+        let attr_focused = cf_str("AXFocusedUIElement");
+        let mut focused: *const c_void = std::ptr::null();
+        let rc1 = AXUIElementCopyAttributeValue(sys, attr_focused, &mut focused);
+        CFRelease(attr_focused);
+        CFRelease(sys);
+        if rc1 != 0 || focused.is_null() { return None; }
+
+        let attr_sel = cf_str("AXSelectedText");
+        let mut val: *const c_void = std::ptr::null();
+        let rc2 = AXUIElementCopyAttributeValue(focused, attr_sel, &mut val);
+        CFRelease(attr_sel);
+        CFRelease(focused);
+        if rc2 != 0 || val.is_null() { return None; }
+
+        let result = if CFGetTypeID(val) == CFStringGetTypeID() {
+            let len = CFStringGetLength(val).max(0) as usize;
+            let cap = len * 4 + 16;
+            let mut buf = vec![0u8; cap];
+            if CFStringGetCString(val, buf.as_mut_ptr() as *mut i8, cap as isize, K_CF_STRING_ENCODING_UTF8) {
+                let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+                String::from_utf8(buf[..end].to_vec()).ok()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        CFRelease(val);
+        result.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+    }
+
+    fn pbpaste() -> String {
+        Command::new("/usr/bin/pbpaste")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .unwrap_or_default()
+    }
+
+    fn pbcopy(text: &str) {
+        if let Ok(mut child) = Command::new("/usr/bin/pbcopy")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            let _ = child.wait();
+        }
+    }
+
+    if let Some(text) = unsafe { ax_selected_text() } {
+        return Ok(json!({"text": text, "via": "ax"}).to_string());
+    }
+
+    // Fallback for Chromium/Electron apps where AXSelectedText may be empty:
+    // snapshot pasteboard, post Cmd+C, poll briefly, and restore pasteboard.
+    let previous = pbpaste();
+    let sentinel = format!("__translate_sel_{}__", std::process::id());
+    pbcopy(&sentinel);
+    unsafe {
+        let down = CGEventCreateKeyboardEvent(std::ptr::null(), K_VK_ANSI_C, true);
+        let up = CGEventCreateKeyboardEvent(std::ptr::null(), K_VK_ANSI_C, false);
+        if !down.is_null() && !up.is_null() {
+            CGEventSetFlags(down, K_CG_EVENT_FLAG_MASK_COMMAND);
+            CGEventSetFlags(up, K_CG_EVENT_FLAG_MASK_COMMAND);
+            CGEventPost(K_CG_HID_EVENT_TAP, down);
+            CGEventPost(K_CG_HID_EVENT_TAP, up);
+        }
+        if !down.is_null() { CFRelease(down); }
+        if !up.is_null() { CFRelease(up); }
+    }
+
+    let mut copied = String::new();
+    let start = std::time::Instant::now();
+    while start.elapsed().as_millis() < 360 {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let now = pbpaste();
+        if now != sentinel {
+            copied = now.trim().to_owned();
+            break;
+        }
+    }
+    pbcopy(&previous);
+
+    if !copied.is_empty() {
+        Ok(json!({"text": copied, "via": "copy"}).to_string())
+    } else {
+        Ok(json!({"text": "", "via": "none"}).to_string())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(super) fn read_selection_impl() -> Result<String,String> {Err("unsupported".into())}
 
 // FindMyMouse treats bare Ctrl taps as a double press. Bracket both

@@ -19,8 +19,18 @@ static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
 
 fn launch(size: &str) -> Result<Worker,String> {
     let root = std::env::current_exe().map_err(|e| e.to_string())?;
-    let folder = root.parent().ok_or("无法定位应用")?.join("ocr");
-    let mut command = Command::new(folder.join("translate-ocr.exe"));
+    let exe_dir = root.parent().ok_or("无法定位应用")?;
+    let bin_name = if cfg!(windows) { "translate-ocr.exe" } else { "translate-ocr" };
+    // Inside a macOS .app bundle, resources live at Contents/Resources/ocr while
+    // the executable sits at Contents/MacOS/<app>.
+    let mut folder = exe_dir.join("ocr");
+    if !folder.join(bin_name).is_file() {
+        let mac_res = exe_dir.join("../Resources/ocr");
+        if mac_res.join(bin_name).is_file() {
+            folder = mac_res;
+        }
+    }
+    let mut command = Command::new(folder.join(bin_name));
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -29,7 +39,7 @@ fn launch(size: &str) -> Result<Worker,String> {
     let models = if size == "small" { super::ocr_models::cache()? } else { folder };
     let child = command.arg(size).current_dir(models)
         .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|_| "找不到本地 OCR 组件，请完整解压便携包或选择 Windows OCR")?;
+        .spawn().map_err(|_| "找不到本地 OCR 组件，请完整解压或切换到系统 OCR")?;
     Ok(Worker { size: size.to_owned(), child })
 }
 

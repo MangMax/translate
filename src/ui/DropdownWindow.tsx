@@ -16,6 +16,7 @@ import { Window } from "nsh/desktop";
 import { dropdownHighlight, dropdownLastBlurClose, dropdownRequest, type DropdownSpec } from "../state";
 import { FLUENT_FONT, accentColors, colors, radii } from "./fluent";
 import { fluentTooltip, motionTokens } from "./common";
+import { isMac, macGlassStyle, macWindowBackdrop } from "./platform";
 
 /** Transparent air around the pane so its drawn shadow survives: the
  * window-sized system shadow does not apply to a transparent frameless
@@ -464,16 +465,20 @@ function DropdownContent(props: { spec: DropdownSpec }) {
         }}
       >
       <View
-        style={{
-          width: spec.paneWidth,
-          height: spec.paneHeight,
-          paddingVertical: 4,
-          borderRadius: radii.overlay,
-          borderWidth: 1,
-          borderColor: colors.flyoutStroke,
-          backgroundColor: colors.flyoutFill,
-          overflow: "hidden",
-        }}
+        macos={macWindowBackdrop("menu")}
+        style={[
+          {
+            width: spec.paneWidth,
+            height: spec.paneHeight,
+            paddingVertical: 4,
+            borderRadius: radii.overlay,
+            borderWidth: isMac() ? 0.5 : 1,
+            borderColor: colors.flyoutStroke,
+            backgroundColor: colors.flyoutFill,
+            overflow: "hidden",
+          },
+          isMac() ? macGlassStyle("popover", radii.overlay) : undefined,
+        ]}
       >
         {/* role listbox with the keyboard-highlighted row as its active
             descendant: a screen reader follows the keys the owning window's
