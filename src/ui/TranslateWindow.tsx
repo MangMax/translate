@@ -335,7 +335,7 @@ export function TranslateWindowContent() {
             name="screenshot"
             accessibilityLabel="截图翻译"
             tooltip={screenshotHint()}
-            size={14}
+            size={15}
             compact
             onPress={() => void screenshotTranslate()}
           />
@@ -353,7 +353,7 @@ export function TranslateWindowContent() {
             accessibilityLabel="固定窗口"
             tooltip={transPinned() ? "取消窗口置顶" : "置顶固定窗口"}
             active={transPinned()}
-            size={14}
+            size={15}
             compact
             onPress={() => transPinned.update((pinned) => !pinned)}
           />
@@ -361,7 +361,7 @@ export function TranslateWindowContent() {
             name="settings"
             accessibilityLabel="设置"
             tooltip="打开设置"
-            size={14}
+            size={15}
             compact
             onPress={() => {
               win.hide();

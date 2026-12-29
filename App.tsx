@@ -12,7 +12,7 @@ import { CaptureContent } from "./src/ui/CaptureContent";
 import { DropdownWindowHost } from "./src/ui/DropdownWindow";
 import { SettingsContent } from "./src/ui/SettingsContent";
 import { TranslateWindowContent } from "./src/ui/TranslateWindow";
-import { TRAY_ICON_SVG } from "./src/trayIcon";
+import { TRAY_ICON_URI } from "./src/trayIcon";
 
 /** Registers the configured global hotkeys, re-registering on edits. */
 function useGlobalShortcuts(): void {
@@ -65,7 +65,7 @@ function useGlobalShortcuts(): void {
 function useTray(): void {
   effect(() => {
     Tray.set({
-      icon: `data:image/svg+xml;utf8,${encodeURIComponent(TRAY_ICON_SVG)}`,
+      icon: TRAY_ICON_URI,
       tooltip: "翻译",
       onClick: () => showInputWindow(),
       menu: [
