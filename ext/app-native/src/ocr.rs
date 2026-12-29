@@ -55,29 +55,41 @@ fn macos_vision_ocr_native(bytes: &[u8], lang: &str) -> Result<String, String> {
     type Sel = *mut c_void;
 
     unsafe fn cls(name: &str) -> Id {
-        let c = CString::new(name).unwrap();
-        objc_getClass(c.as_ptr())
+        unsafe {
+            let c = CString::new(name).unwrap();
+            objc_getClass(c.as_ptr())
+        }
     }
     unsafe fn sel(name: &str) -> Sel {
-        let c = CString::new(name).unwrap();
-        sel_registerName(c.as_ptr())
+        unsafe {
+            let c = CString::new(name).unwrap();
+            sel_registerName(c.as_ptr())
+        }
     }
     unsafe fn msg0(obj: Id, s: Sel) -> Id {
-        let f: unsafe extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc_msgSend as *const ());
-        f(obj, s)
+        unsafe {
+            let f: unsafe extern "C" fn(Id, Sel) -> Id = std::mem::transmute(objc_msgSend as *const ());
+            f(obj, s)
+        }
     }
     unsafe fn msg1_id(obj: Id, s: Sel, a: Id) -> Id {
-        let f: unsafe extern "C" fn(Id, Sel, Id) -> Id = std::mem::transmute(objc_msgSend as *const ());
-        f(obj, s, a)
+        unsafe {
+            let f: unsafe extern "C" fn(Id, Sel, Id) -> Id = std::mem::transmute(objc_msgSend as *const ());
+            f(obj, s, a)
+        }
     }
     unsafe fn msg2_id(obj: Id, s: Sel, a: Id, b: Id) -> Id {
-        let f: unsafe extern "C" fn(Id, Sel, Id, Id) -> Id = std::mem::transmute(objc_msgSend as *const ());
-        f(obj, s, a, b)
+        unsafe {
+            let f: unsafe extern "C" fn(Id, Sel, Id, Id) -> Id = std::mem::transmute(objc_msgSend as *const ());
+            f(obj, s, a, b)
+        }
     }
     unsafe fn ns_string(s: &str) -> Id {
-        let c = CString::new(s).unwrap();
-        let f: unsafe extern "C" fn(Id, Sel, *const c_char) -> Id = std::mem::transmute(objc_msgSend as *const ());
-        f(cls("NSString"), sel("stringWithUTF8String:"), c.as_ptr())
+        unsafe {
+            let c = CString::new(s).unwrap();
+            let f: unsafe extern "C" fn(Id, Sel, *const c_char) -> Id = std::mem::transmute(objc_msgSend as *const ());
+            f(cls("NSString"), sel("stringWithUTF8String:"), c.as_ptr())
+        }
     }
 
     unsafe {
@@ -91,6 +103,8 @@ fn macos_vision_ocr_native(bytes: &[u8], lang: &str) -> Result<String, String> {
             }
 
             let empty_dict = msg0(cls("NSDictionary"), sel("dictionary"));
+            let release: unsafe extern "C" fn(Id, Sel) =
+                std::mem::transmute(objc_msgSend as *const ());
             let handler_alloc = msg0(cls("VNImageRequestHandler"), sel("alloc"));
             if handler_alloc.is_null() {
                 return Err("Vision 框架不可用".to_owned());
@@ -103,7 +117,7 @@ fn macos_vision_ocr_native(bytes: &[u8], lang: &str) -> Result<String, String> {
             let req_alloc = msg0(cls("VNRecognizeTextRequest"), sel("alloc"));
             let req = msg0(req_alloc, sel("init"));
             if req.is_null() {
-                let _ = msg0(handler, sel("release"));
+                release(handler, sel("release"));
                 return Err("VNRecognizeTextRequest 初始化失败".to_owned());
             }
 
@@ -118,7 +132,9 @@ fn macos_vision_ocr_native(bytes: &[u8], lang: &str) -> Result<String, String> {
 
             if lang != "auto" && !lang.is_empty() {
                 let arr = msg1_id(cls("NSArray"), sel("arrayWithObject:"), ns_string(lang));
-                let _ = msg1_id(req, sel("setRecognitionLanguages:"), arr);
+                let set_languages: unsafe extern "C" fn(Id, Sel, Id) =
+                    std::mem::transmute(objc_msgSend as *const ());
+                set_languages(req, sel("setRecognitionLanguages:"), arr);
             } else {
                 set_bool(req, sel("setAutomaticallyDetectsLanguage:"), 1);
             }
@@ -183,8 +199,8 @@ fn macos_vision_ocr_native(bytes: &[u8], lang: &str) -> Result<String, String> {
                 String::new()
             };
 
-            let _ = msg0(req, sel("release"));
-            let _ = msg0(handler, sel("release"));
+            release(req, sel("release"));
+            release(handler, sel("release"));
 
             if ok == 0 {
                 return Err(format!("macOS Vision OCR 失败: {err_msg}"));
