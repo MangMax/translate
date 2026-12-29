@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-labelledby="title desc">
+  <title id="title">翻译 — 原生 Windows 11 桌面翻译与截图识别工具</title>
+  <desc id="desc">Windows 11 桌面翻译工具：支持 Ctrl+Alt+C 划词翻译、Ctrl+Alt+A 输入翻译、Ctrl+Alt+S 截图 OCR 识别，并支持多渠道并行与 AI 扩展。</desc>
+
+  <!-- Outer card: crisp white surface with subtle border so it stays clear on both GitHub light & dark themes -->
+  <rect x="2" y="2" width="1196" height="376" rx="18" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="2"/>
+
+  <!-- Subtle vertical divider separating identity (left) and native trigger-to-result diagram (right) -->
+  <line x1="628" y1="44" x2="628" y2="336" stroke="#F0F0F2" stroke-width="1.5"/>
+
+  <!-- LEFT: Brand identity derived directly from the white-bg black-text logo -->
+  <g transform="translate(56, 56)">
+    <!-- White-bg black-text rounded square logo (72x72) -->
+    <rect x="0" y="0" width="72" height="72" rx="18" fill="#FFFFFF" stroke="#D4D4D8" stroke-width="2"/>
+    <g transform="translate(36 36) scale(1.92) translate(-12 -12)" fill="none" stroke="#09090B" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="m5 8 6 6"/>
+      <path d="m4 14 6-6 2-3"/>
+      <path d="M2 5h12"/>
+      <path d="M7 2h1"/>
+      <path d="m22 22-5-10-5 10"/>
+      <path d="M14 18h6"/>
+    </g>
+
+    <!-- Title + Version badge -->
+    <text x="94" y="53" font-family="Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI, -apple-system, sans-serif" font-size="48" font-weight="700" fill="#09090B" letter-spacing="-0.5">翻译</text>
+    <rect x="210" y="20" width="90" height="34" rx="17" fill="#F4F4F5" stroke="#E4E4E7" stroke-width="1.2"/>
+    <text x="255" y="43" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="600" fill="#18181B">v1.2.2</text>
+
+    <!-- One-sentence value -->
+    <text x="0" y="130" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, -apple-system, sans-serif" font-size="24" font-weight="600" fill="#18181B">原生 Windows 11 桌面翻译与截图识别工具</text>
+    <text x="0" y="168" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, -apple-system, sans-serif" font-size="19" fill="#52525B">划词 · 输入 · 离线 OCR · 多渠道并行 · AI 扩展</text>
+
+    <!-- Compact technical metadata pills -->
+    <g transform="translate(0, 214)">
+      <rect x="0" y="0" width="136" height="38" rx="8" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1.2"/>
+      <text x="68" y="25" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, sans-serif" font-size="18" font-weight="500" fill="#27272A">Windows 11</text>
+
+      <rect x="148" y="0" width="132" height="38" rx="8" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1.2"/>
+      <text x="214" y="25" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, sans-serif" font-size="18" font-weight="500" fill="#27272A">WinUI 3 质感</text>
+
+      <rect x="292" y="0" width="136" height="38" rx="8" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1.2"/>
+      <text x="360" y="25" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, sans-serif" font-size="18" font-weight="500" fill="#27272A">便携免安装</text>
+    </g>
+  </g>
+
+  <!-- RIGHT: Native Windows hotkey keycaps feeding into a dark-Mica translation card -->
+  <g transform="translate(664, 52)">
+    <!-- Row 1: Ctrl + Alt + C -->
+    <g transform="translate(0, 14)">
+      <rect x="0" y="0" width="58" height="36" rx="7" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1.5"/>
+      <text x="29" y="24" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="600" fill="#18181B">Ctrl</text>
+      <rect x="66" y="0" width="52" height="36" rx="7" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1.5"/>
+      <text x="92" y="24" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="600" fill="#18181B">Alt</text>
+      <rect x="126" y="0" width="38" height="36" rx="7" fill="#18181B"/>
+      <text x="145" y="24" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="700" fill="#FFFFFF">C</text>
+      <text x="178" y="25" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" font-weight="500" fill="#3F3F46">划词</text>
+    </g>
+
+    <!-- Row 2: Ctrl + Alt + A -->
+    <g transform="translate(0, 120)">
+      <rect x="0" y="0" width="58" height="36" rx="7" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1.5"/>
+      <text x="29" y="24" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="600" fill="#18181B">Ctrl</text>
+      <rect x="66" y="0" width="52" height="36" rx="7" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1.5"/>
+      <text x="92" y="24" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="600" fill="#18181B">Alt</text>
+      <rect x="126" y="0" width="38" height="36" rx="7" fill="#18181B"/>
+      <text x="145" y="24" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="700" fill="#FFFFFF">A</text>
+      <text x="178" y="25" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" font-weight="500" fill="#3F3F46">输入</text>
+    </g>
+
+    <!-- Row 3: Ctrl + Alt + S -->
+    <g transform="translate(0, 226)">
+      <rect x="0" y="0" width="58" height="36" rx="7" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1.5"/>
+      <text x="29" y="24" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="600" fill="#18181B">Ctrl</text>
+      <rect x="66" y="0" width="52" height="36" rx="7" fill="#FAFAFA" stroke="#D4D4D8" stroke-width="1.5"/>
+      <text x="92" y="24" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="600" fill="#18181B">Alt</text>
+      <rect x="126" y="0" width="38" height="36" rx="7" fill="#18181B"/>
+      <text x="145" y="24" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="700" fill="#FFFFFF">S</text>
+      <text x="178" y="25" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" font-weight="500" fill="#3F3F46">截图</text>
+    </g>
+
+    <!-- Orthogonal routing connectors -->
+    <path d="M226 32 H248 V138 H270 M226 138 H270 M226 244 H248 V138" fill="none" stroke="#D4D4D8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="270" cy="138" r="4" fill="#09090B"/>
+
+    <!-- Dark-Mica miniature translation output surface -->
+    <g transform="translate(278, 8)">
+      <rect x="0" y="0" width="212" height="260" rx="12" fill="#1C1C1C" stroke="#2E2E32" stroke-width="1.5"/>
+      <!-- Header strip -->
+      <rect x="16" y="16" width="22" height="22" rx="5.5" fill="#FFFFFF"/>
+      <g transform="translate(27 27) scale(0.62) translate(-12 -12)" fill="none" stroke="#000000" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m5 8 6 6"/>
+        <path d="m4 14 6-6 2-3"/>
+        <path d="M2 5h12"/>
+        <path d="M7 2h1"/>
+        <path d="m22 22-5-10-5 10"/>
+        <path d="M14 18h6"/>
+      </g>
+      <text x="48" y="34" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" font-weight="600" fill="#FAFAFA">EN → 简中</text>
+      <line x1="16" y1="52" x2="196" y2="52" stroke="#2E2E32" stroke-width="1"/>
+
+      <!-- Channel card 1 -->
+      <rect x="14" y="66" width="184" height="76" rx="8" fill="#27272A" stroke="#343438" stroke-width="1"/>
+      <rect x="14" y="80" width="3.5" height="20" rx="1.75" fill="#60A8E8"/>
+      <text x="28" y="96" font-family="Segoe UI Variable Text, Segoe UI, sans-serif" font-size="18" font-weight="600" fill="#F4F4F5">多渠道并行</text>
+      <text x="28" y="124" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" fill="#A1A1AA">网页 · DeepL · AI</text>
+
+      <!-- Channel card 2 -->
+      <rect x="14" y="156" width="184" height="86" rx="8" fill="#27272A" stroke="#343438" stroke-width="1"/>
+      <text x="28" y="186" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" font-weight="600" fill="#F4F4F5">离线与阅读</text>
+      <text x="28" y="214" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" fill="#A1A1AA">PP-OCRv6 · 朗读</text>
+    </g>
+  </g>
+</svg>
