@@ -1,7 +1,8 @@
 import { describe, expect, test } from "nsh/test";
 import { MAC_TRAY_ICON_URI, TRAY_ICON_URI, trayIconUri } from "../src/trayIcon";
-import { dropdownLayout } from "../src/ui/controls/dropdownLayout";
+import { dropdownLayout, optionWidth } from "../src/ui/controls/dropdownLayout";
 import { radii } from "../src/ui/fluent";
+import { SF_SYMBOL_MAP, sfSymbolUri } from "../src/ui/icons";
 import {
   formatShortcut,
   isMac,
@@ -94,5 +95,51 @@ describe("dual-platform native appearance", () => {
     expect(layout.stride).toBe(28);
     // Must open cleanly below the trigger (120 + 26 + 6 = 152), not item-aligned over it.
     expect(layout.paneY).toBe(152);
+  });
+
+  test("SF Symbol map covers core app icons while leaving custom logo/drag-handle untouched", () => {
+    for (const key of [
+      "settings",
+      "pin",
+      "history",
+      "screenshot",
+      "sparkle",
+      "swap",
+      "speaker",
+      "copy",
+      "check",
+      "chevron-up-down",
+      "search",
+      "globe",
+      "plug",
+      "translate",
+    ]) {
+      expect(Boolean(SF_SYMBOL_MAP[key])).toBe(true);
+    }
+    expect(SF_SYMBOL_MAP["logo"]).toBe(undefined);
+    expect(SF_SYMBOL_MAP["drag-handle"]).toBe(undefined);
+    setPlatformOverrideForTest({ os: "windows", version: "10.0.22631" });
+    try {
+      expect(sfSymbolUri("settings", 16, "#ffffff")).toBe(null);
+    } finally {
+      setPlatformOverrideForTest(null);
+    }
+  });
+
+  test("macOS language dropdown width fits longest bilingual label without truncation", () => {
+    const longest = { value: "zh-Hant", title: "繁体中文  Chinese (Traditional)" };
+    const needed = optionWidth(longest, true);
+    expect(needed).toBeLessThanOrEqual(288);
+    const layout = dropdownLayout({
+      trigger: { x: 100, y: 120, width: 92, height: 26 },
+      area: { origin: { x: 0, y: 0 }, size: { width: 1440, height: 900 } },
+      owner: { origin: { x: 80, y: 80 }, size: { width: 560, height: 480 } },
+      items: [longest],
+      selectedIndex: 0,
+      menu: false,
+      popupWidth: 288,
+      mac: true,
+    });
+    expect(layout.paneWidth).toBeGreaterThanOrEqual(Math.round(needed));
   });
 });

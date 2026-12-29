@@ -78,14 +78,15 @@ function useTray(): void {
       tooltip: "翻译",
       onClick: () => showInputWindow(),
       menu: [
-        { label: "输入翻译", onSelect: () => showInputWindow() },
-        { label: "划词翻译", onSelect: () => void selectionTranslate() },
-        { label: "截图取词并复制", onSelect: () => void screenshotTranslate(true) },
-        { label: "截图翻译", onSelect: () => void screenshotTranslate() },
+        { label: "输入翻译", symbol: "character.bubble", onSelect: () => showInputWindow() },
+        { label: "划词翻译", symbol: "text.cursor", onSelect: () => void selectionTranslate() },
+        { label: "截图取词并复制", symbol: "text.viewfinder", onSelect: () => void screenshotTranslate(true) },
+        { label: "截图翻译", symbol: "viewfinder", onSelect: () => void screenshotTranslate() },
         { type: "separator" },
-        { label: "设置", onSelect: () => settingsOpen.set(true) },
+        { label: "设置", symbol: "gearshape", onSelect: () => settingsOpen.set(true) },
         {
           label: updateLabel,
+          symbol: "arrow.triangle.2.circlepath",
           onSelect: () => {
             settingsOpen.set(true);
             settingsFocusUpdate.set(settingsFocusUpdate() + 1);
@@ -95,7 +96,7 @@ function useTray(): void {
           },
         },
         { type: "separator" },
-        { label: "退出", onSelect: () => Application.quit() },
+        { label: "退出", symbol: "power", onSelect: () => Application.quit() },
       ],
     });
   });

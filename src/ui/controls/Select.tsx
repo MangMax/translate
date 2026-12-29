@@ -175,7 +175,7 @@ export function LanguagePicker(props: {
       value={props.value}
       onChange={props.onSelect}
       minWidth={92}
-      popupWidth={230}
+      popupWidth={isMac() ? 288 : 230}
       maxPopupHeight={328}
       accessibilityLabel={props.accessibilityLabel}
       triggerValue={() => languageName(props.value())}

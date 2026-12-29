@@ -19,8 +19,8 @@ function allowIcons() {
 //      read directly, unwrapping the PNG a modern .ico carries inside —
 //      the only source that works where Google's service cannot reach,
 //   4. a letter tile of the first name character, accent-tinted.
-import { Image, Picker, Storage, Text, View, effect, signal } from "nsh";
-import { colors } from "./fluent";
+import { Image, Picker, Storage, Text, View, colorScheme, effect, signal } from "nsh";
+import { FLUENT_FONT, colors } from "./fluent";
 
 const CACHE_PREFIX = "icon-cache-v1/";
 /** Negative entries age out: one dead network afternoon must not grey a
@@ -283,23 +283,29 @@ export function ProviderIcon(props: IconProps) {
   };
 
   const src = () => failed() || (!allowIcons() && !resolved()?.startsWith("data:image/")) ? null : (fallback() ?? resolved());
+  const needsLightBacking = () => {
+    if (!src() || colorScheme() === "light") return false;
+    const hint = `${props.website ?? ""} ${props.explicit?.() ?? ""} ${props.name?.() ?? ""}`.toLowerCase();
+    return hint.includes("mymemory");
+  };
+  const inset = () => (needsLightBacking() ? 2 : 0);
   return (
     <View
       class="items-center justify-center"
       style={{
         width: size,
         height: size,
-        borderRadius: 4,
+        borderRadius: needsLightBacking() ? 5 : 4,
         overflow: "hidden",
-        backgroundColor: src() ? "transparent" : colors.controlFill,
+        backgroundColor: src() ? (needsLightBacking() ? "rgba(255,255,255,0.90)" : "transparent") : colors.controlFill,
         borderWidth: src() ? 0 : 1,
         borderColor: colors.controlStroke,
       }}
     >
       {src() ? (
-        <Image src={src()!} style={{ width: size, height: size }} onError={() => onImageError()} />
+        <Image src={src()!} style={{ width: size - inset() * 2, height: size - inset() * 2 }} onError={() => onImageError()} />
       ) : (
-        <Text style={{ fontFamily: "Segoe UI", fontSize: Math.round(size * 0.56), fontWeight: "600", color: colors.textSecondary }}>
+        <Text style={{ fontFamily: FLUENT_FONT, fontSize: Math.round(size * 0.56), fontWeight: "600", color: colors.textSecondary }}>
           {(props.name?.() || "?").trim().charAt(0).toUpperCase()}
         </Text>
       )}

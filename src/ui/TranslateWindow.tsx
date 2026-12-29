@@ -22,8 +22,9 @@ import { TranslatePanel } from "./TranslatePanel";
 import { COLOR_TRANSITION, FLUENT_FONT, FluentButton, IconButton, IconImage, accentColors, colors, fluentTooltip, radii } from "./common";
 import { formatShortcut, isMac, macGlassStyle, macWindowBackdrop } from "./platform";
 
-/** Animated pin toggle button: smoothly rotates the 45°-tilted Fluent pin
- * counter-clockwise (-45°) into an upright vertical pinned posture and back. */
+/** Animated pin toggle button: smoothly rotates the 45°-tilted pin
+ * counter-clockwise (-45°) into an upright vertical pinned posture and back.
+ * Both Fluent `pin` and SF Symbol `pin` are drawn tilted +45° at rest. */
 function PinButton(props: { pinned: () => boolean; onPress: () => void }) {
   const rotation = createAnimatedValue(props.pinned() ? -45 : 0);
   let initialized = false;

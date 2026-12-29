@@ -1,7 +1,7 @@
 import { Image, Text, View } from "nsh";
 import { Tooltip } from "nsh/base";
 import { FLUENT_FONT, accentColors, colors, radii } from "../fluent";
-import { icon } from "../icons";
+import { icon, sfSymbolUri } from "../icons";
 import { isMac, isMacLiquidGlass, macGlassStyle } from "../platform";
 
 /** WinUI's control-level motion, shared so every control agrees. Durations
@@ -24,7 +24,9 @@ export const COLOR_TRANSITION = {
 
 export function IconImage(props: { name: string; size?: number; color?: string }) {
   const size = props.size ?? 16;
-  return <Image src={icon(props.name, props.color ?? colors.textPrimary)} style={{ width: size, height: size }} />;
+  const col = props.color ?? colors.textPrimary;
+  const src = (isMac() ? sfSymbolUri(props.name, size, col) : null) ?? icon(props.name, col);
+  return <Image src={src} style={{ width: size, height: size }} />;
 }
 
 /** WinUI 3 ToolTip element (ToolTip_themeresources.xaml): 12px Segoe UI,

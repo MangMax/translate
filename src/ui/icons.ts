@@ -1,3 +1,111 @@
+import { Sys } from "app-native";
+import { isMac } from "./platform";
+
+/** Semantic mapping from app icon names to Apple SF Symbols (rendered at runtime
+ * on macOS via AppKit `NSImage(systemSymbolName:)`, keeping the open-source repo
+ * completely free of Apple assets while Windows stays 100% on Fluent System Icons). */
+export const SF_SYMBOL_MAP: Record<string, string | readonly string[]> = {
+  "key-win": "command",
+  "key-shift": "shift",
+  "key-enter": "return",
+  "key-backspace": "delete.left",
+  "key-up": "arrow.up",
+  "key-down": "arrow.down",
+  "key-left": "arrow.left",
+  "key-right": "arrow.right",
+  camera: "camera",
+  check: "checkmark",
+  "chevron-down": "chevron.down",
+  "chevron-up-down": "chevron.up.chevron.down",
+  "chevron-up": "chevron.up",
+  "chevron-right": "chevron.right",
+  "chevron-left": "chevron.left",
+  "arrow-back": "arrow.backward",
+  puzzle: "puzzlepiece.extension",
+  "document-arrow": "arrow.down.doc",
+  close: "xmark",
+  "stop-circle": "stop.circle",
+  speaker: "speaker.wave.2",
+  "speaker-mute": "speaker.slash",
+  columns: "rectangle.split.2x1",
+  copy: "doc.on.doc",
+  globe: "globe",
+  key: "key",
+  keyboard: "keyboard",
+  pencil: "pencil",
+  "pin-tilted": "pin",
+  pin: "pin",
+  "pin-off": "pin.slash",
+  plus: "plus",
+  power: "power",
+  history: "clock.arrow.circlepath",
+  plug: "powerplug",
+  sparkle: "sparkles",
+  "dark-theme": "circle.lefthalf.filled",
+  "text-font": "textformat.size",
+  "layout-compact": "rectangle.stack",
+  shield: "shield",
+  "eye-off": "eye.slash",
+  image: "photo",
+  clock: "clock",
+  timer: "timer",
+  routing: "arrow.triangle.branch",
+  star: "star",
+  "star-filled": "star.fill",
+  "info-circle": "info.circle",
+  "check-circle": "checkmark.circle",
+  "error-circle": "xmark.circle",
+  "book-letter": "character.book.closed",
+  "clipboard-paste": "doc.on.clipboard",
+  screenshot: "viewfinder",
+  more: "ellipsis",
+  reset: "arrow.counterclockwise",
+  dismiss: "xmark",
+  "refresh-ccw": "arrow.clockwise",
+  "scan-line": "text.viewfinder",
+  server: "server.rack",
+  search: "magnifyingglass",
+  settings: "gearshape",
+  swap: "arrow.left.arrow.right",
+  trash: "trash",
+  warning: "exclamationmark.triangle",
+  zap: "bolt",
+  translate: ["translate", "character.bubble"],
+};
+
+const sfSymbolCache = new Map<string, string>();
+
+/** Renders a native macOS SF Symbol data URI when running on macOS.
+ * Returns null off macOS or if the symbol is unmapped/unavailable so callers
+ * cleanly fall back to Fluent System Icons. */
+export function sfSymbolUri(name: string, size: number, color: string): string | null {
+  if (!isMac()) return null;
+  const entry = SF_SYMBOL_MAP[name];
+  if (!entry) return null;
+  const px = Math.max(10, Math.min(64, Math.round(size)));
+  const cacheKey = `${name}|${px}|${color}`;
+  const cached = sfSymbolCache.get(cacheKey);
+  if (cached !== undefined) return cached || null;
+  const candidates = typeof entry === "string" ? [entry] : entry;
+  let resolved = "";
+  try {
+    if (typeof Sys.sfSymbol === "function") {
+      for (const candidate of candidates) {
+        const uri = Sys.sfSymbol(candidate, px, color);
+        if (uri) {
+          resolved = uri;
+          break;
+        }
+      }
+    }
+  } catch {
+    resolved = "";
+  }
+  if (sfSymbolCache.size > 512) sfSymbolCache.clear();
+  sfSymbolCache.set(cacheKey, resolved);
+  return resolved || null;
+}
+
 // Fluent System Icons (microsoft/fluentui-system-icons, MIT), the exact
 // regular-weight outlines Windows 11 apps render. Each icon is a fill on a
 // 20x20 viewBox, recolored at build time into a data URL. A few extras the set

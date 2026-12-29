@@ -21,6 +21,7 @@ use selection::*;
 mod windows_shell;
 use windows_shell::*;
 mod privacy;
+mod sf_symbols;
 mod speech;
 #[cfg(windows)] mod replacement;
 
@@ -39,6 +40,11 @@ impl Sys {
     /// Stops any previous SAPI utterance and returns the next generation.
     pub fn stop_speech() -> u32 {
         speech::GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst).wrapping_add(1)
+    }
+    /// Renders a native macOS SF Symbol as a cached Retina @2x PNG data URI.
+    /// Returns an empty string off macOS (Windows renders Fluent System Icons).
+    pub fn sf_symbol(name: String, size: u32, color: String) -> String {
+        sf_symbols::render_sf_symbol(&name, size, &color)
     }
     /// Play mono signed 16-bit PCM without writing synthesized speech to disk.
     pub async fn play_pcm(data: String, rate: u32, ticket: u32) -> Result<String, String> {

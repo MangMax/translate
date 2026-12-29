@@ -13,7 +13,7 @@ export function LanguageMenu(props: { value: () => string; onSelect: (tag: strin
       value={props.value}
       onChange={props.onSelect}
       minWidth={SETTING_CONTROL_WIDTH}
-      popupWidth={260}
+      popupWidth={isMac() ? 288 : 260}
       maxPopupHeight={328}
       accessibilityLabel="选择语言"
       triggerValue={() => languageName(props.value())}
