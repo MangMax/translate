@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-labelledby="title desc">
-  <title id="title">翻译 — 原生 Windows 11 桌面翻译与截图识别工具</title>
-  <desc id="desc">Windows 11 桌面翻译工具：支持 Ctrl+Alt+C 划词翻译、Ctrl+Alt+A 输入翻译、Ctrl+Alt+S 截图 OCR 识别，并支持多渠道并行与 AI 扩展。</desc>
+  <title id="title">翻译 — Windows 11 与 macOS 双平台原生桌面翻译与截图识别工具</title>
+  <desc id="desc">双平台原生桌面翻译工具：Windows 11 WinUI 3 与 macOS Liquid Glass 原生体验，支持划词翻译、输入翻译、离线 OCR 截图识别与多渠道并行 AI 扩展。</desc>
 
   <!-- Outer card: crisp white surface with subtle border so it stays clear on both GitHub light & dark themes -->
   <rect x="2" y="2" width="1196" height="376" rx="18" fill="#FFFFFF" stroke="#E4E4E7" stroke-width="2"/>
@@ -24,22 +24,22 @@
     <!-- Title + Version badge -->
     <text x="94" y="53" font-family="Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI, -apple-system, sans-serif" font-size="48" font-weight="700" fill="#09090B" letter-spacing="-0.5">翻译</text>
     <rect x="210" y="20" width="90" height="34" rx="17" fill="#F4F4F5" stroke="#E4E4E7" stroke-width="1.2"/>
-    <text x="255" y="43" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="600" fill="#18181B">v1.2.2</text>
+    <text x="255" y="43" text-anchor="middle" font-family="Cascadia Code, Consolas, ui-monospace, monospace" font-size="18" font-weight="600" fill="#18181B">v1.3.0</text>
 
     <!-- One-sentence value -->
-    <text x="0" y="130" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, -apple-system, sans-serif" font-size="24" font-weight="600" fill="#18181B">原生 Windows 11 桌面翻译与截图识别工具</text>
+    <text x="0" y="130" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, -apple-system, sans-serif" font-size="24" font-weight="600" fill="#18181B">Windows 11 · macOS 双平台原生桌面翻译工具</text>
     <text x="0" y="168" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, -apple-system, sans-serif" font-size="19" fill="#52525B">划词 · 输入 · 离线 OCR · 多渠道并行 · AI 扩展</text>
 
     <!-- Compact technical metadata pills -->
     <g transform="translate(0, 214)">
-      <rect x="0" y="0" width="136" height="38" rx="8" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1.2"/>
-      <text x="68" y="25" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, sans-serif" font-size="18" font-weight="500" fill="#27272A">Windows 11</text>
+      <rect x="0" y="0" width="166" height="38" rx="8" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1.2"/>
+      <text x="83" y="25" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, -apple-system, sans-serif" font-size="17" font-weight="500" fill="#27272A">Win11 · WinUI 3</text>
 
-      <rect x="148" y="0" width="132" height="38" rx="8" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1.2"/>
-      <text x="214" y="25" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, sans-serif" font-size="18" font-weight="500" fill="#27272A">WinUI 3 质感</text>
+      <rect x="178" y="0" width="194" height="38" rx="8" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1.2"/>
+      <text x="275" y="25" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, -apple-system, sans-serif" font-size="17" font-weight="500" fill="#27272A">macOS · Liquid Glass</text>
 
-      <rect x="292" y="0" width="136" height="38" rx="8" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1.2"/>
-      <text x="360" y="25" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, sans-serif" font-size="18" font-weight="500" fill="#27272A">便携免安装</text>
+      <rect x="384" y="0" width="144" height="38" rx="8" fill="#FAFAFA" stroke="#E4E4E7" stroke-width="1.2"/>
+      <text x="456" y="25" text-anchor="middle" font-family="Segoe UI Variable Text, Segoe UI, -apple-system, sans-serif" font-size="17" font-weight="500" fill="#27272A">签名自动更新</text>
     </g>
   </g>
 
@@ -107,7 +107,7 @@
       <!-- Channel card 2 -->
       <rect x="14" y="156" width="184" height="86" rx="8" fill="#27272A" stroke="#343438" stroke-width="1"/>
       <text x="28" y="186" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" font-weight="600" fill="#F4F4F5">离线与阅读</text>
-      <text x="28" y="214" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" fill="#A1A1AA">PP-OCRv6 · 朗读</text>
+      <text x="28" y="214" font-family="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, sans-serif" font-size="18" fill="#A1A1AA">Vision · PP-OCRv6</text>
     </g>
   </g>
 </svg>
