@@ -4,6 +4,7 @@
 // native (`hoverStyle`/`activeStyle`), so the interaction needs no JS.
 import { Easing, Image, Text, View, createAnimatedValue, createMotion, effect, signal } from "nsh";
 import { Input } from "nsh/base";
+import { dropdownRequest } from "../state";
 import { FLUENT_FONT, accentColors, colors, radii } from "./fluent";
 import { isMac } from "./platform";
 
@@ -357,6 +358,9 @@ export function FluentTextBox(props: {
         autoCorrect={false}
         autoCapitalize="none"
         submitBehavior={props.submitBehavior as never}
+        onFocus={() => {
+          if (dropdownRequest()) dropdownRequest.set(null);
+        }}
         onPaste={props.onPaste}
         onChange={(e: { value: string }) => props.onChange(e.value)}
         style={{

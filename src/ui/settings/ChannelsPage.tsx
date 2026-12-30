@@ -3,6 +3,7 @@ import { pluginSchemaOf } from "../../providers/catalog";
 import { pluginScan } from "../../plugins/runtime";
 import { removeProvider, settings } from "../../settings";
 import { FLUENT_FONT, FluentButton, FluentInfoBar, colors, radii } from "../common";
+import { closeDropdown } from "../DropdownWindow";
 import { isMac } from "../platform";
 import { MacChannelDetailPage } from "./ChannelEditor";
 import { SortableChannelList } from "./SortableList";
@@ -20,6 +21,7 @@ export function ChannelsPage(props: { scrollRefBox: { current: any } }) {
   const mac = isMac();
 
   const openDetail = (id: string) => {
+    closeDropdown();
     selectedChannelId.set(id);
     try {
       props.scrollRefBox.current?.scrollTo({ y: 0, animated: false });
@@ -28,6 +30,7 @@ export function ChannelsPage(props: { scrollRefBox: { current: any } }) {
     }
   };
   const closeDetail = () => {
+    closeDropdown();
     selectedChannelId.set(null);
     try {
       props.scrollRefBox.current?.scrollTo({ y: 0, animated: false });

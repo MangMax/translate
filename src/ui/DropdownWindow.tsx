@@ -68,6 +68,19 @@ export function closeDropdown(): void {
   dropdownRequest.set(null);
 }
 
+/** Dismisses an open dropdown owned by `ownerId` when the user presses
+ * anywhere inside the owning window (essential on macOS where AppKit's
+ * transparent window hit-test passes 0-alpha clicks straight through to
+ * the underlying owner window). Records `dropdownLastBlurClose` so a press
+ * on the same trigger toggles closed cleanly without reopening. */
+export function dismissDropdownOnOwnerPress(ownerId: string): void {
+  const spec = dropdownRequest();
+  if (!spec || spec.ownerId !== ownerId) return;
+  dropdownLastBlurClose.token = spec.token;
+  dropdownLastBlurClose.at = Date.now();
+  closeDropdown();
+}
+
 /** Moves the keyboard highlight over the open dropdown's rows, skipping
  * disabled entries. Lives here (not in the popup's own tree) because the
  * shell never takes the keyboard focus: the navigation keys land in the
@@ -399,6 +412,35 @@ function DropdownContent(props: { spec: DropdownSpec }) {
       }
     }, 150);
 
+    // Also react immediately to the owning window moving, resizing, or
+    // losing focus (so dragging the window or clicking another app dismisses
+    // the floating popup without waiting for the fallback poll).
+    const openedAt = Date.now();
+    const ownerWin = Window.get(spec.ownerId);
+    const initialBounds = ownerWin?.state()?.bounds;
+    const offBounds = ownerWin?.on("boundsChange", ({ bounds }) => {
+      const live = dropdownRequest();
+      if (!live || live.token !== spec.token) return;
+      if (
+        initialBounds &&
+        Math.abs(bounds.origin.x - initialBounds.origin.x) <= 1 &&
+        Math.abs(bounds.origin.y - initialBounds.origin.y) <= 1 &&
+        Math.abs(bounds.size.width - initialBounds.size.width) <= 1 &&
+        Math.abs(bounds.size.height - initialBounds.size.height) <= 1
+      ) {
+        return;
+      }
+      closeDropdown();
+    });
+    const offFocus = ownerWin?.on("focusChange", ({ focused }) => {
+      const live = dropdownRequest();
+      if (!live || live.token !== spec.token || focused) return;
+      if (Date.now() - openedAt < 180) return;
+      dropdownLastBlurClose.token = spec.token;
+      dropdownLastBlurClose.at = Date.now();
+      closeDropdown();
+    });
+
     const timers: Array<ReturnType<typeof setTimeout>> = [];
     if (mac) {
       // Pure macOS popover open: crisp fade + subtle scale, no WinUI SplitOpen clip-wipe.
@@ -473,6 +515,8 @@ function DropdownContent(props: { spec: DropdownSpec }) {
     timers.push(setTimeout(() => void correct(0), 0));
     return () => {
       clearInterval(ownerPoll);
+      offBounds?.();
+      offFocus?.();
       for (const timer of timers) clearTimeout(timer);
     };
   }));

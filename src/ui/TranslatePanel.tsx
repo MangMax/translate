@@ -2,7 +2,8 @@ import { phoneticControl, PhoneticButton } from "./translate/Phonetics";
 import { alignmentSource } from "./translate/Alignment";
 import { playback } from "../tts";
 import { importImage, invalidateImage } from "../core/images";
-import { replacementSource, transNotice, transSeed } from "../state";
+import { dropdownRequest, replacementSource, transNotice, transSeed } from "../state";
+import { closeDropdown } from "./DropdownWindow";
 import { Sys } from "app-native";
 import { actions } from "../core/actions";
 import { action } from "../core/session";
@@ -288,7 +289,10 @@ export function TranslatePanel(props: TranslatePanelProps) {
             autoCapitalize="none"
             autoFocus
             submitBehavior="newline"
-            onFocus={() => inputFocused.set(true)}
+            onFocus={() => {
+              if (dropdownRequest()?.ownerId === "translate") closeDropdown();
+              inputFocused.set(true);
+            }}
             onBlur={() => inputFocused.set(false)}
             onChange={(e: { value: string }) => {
               invalidateImage();
@@ -487,7 +491,15 @@ export function TranslatePanel(props: TranslatePanelProps) {
         when={handle() === null}
         else={
           <Entrance distance={6} duration={180} style={{ flex: 1 }}>
-            <Scroll class="flex-1" accessibilityLabel="翻译结果" role="region" accessibilityLiveRegion="polite">
+            <Scroll
+              class="flex-1"
+              accessibilityLabel="翻译结果"
+              role="region"
+              accessibilityLiveRegion="polite"
+              onScroll={() => {
+                if (dropdownRequest()?.ownerId === "translate") closeDropdown();
+              }}
+            >
               <View style={{ paddingHorizontal: 14, paddingTop: 2, paddingBottom: 14 }}>
                 <If when={channelsMissing()}>
                   <FluentInfoBar

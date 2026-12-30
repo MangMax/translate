@@ -17,7 +17,7 @@ import { cancelMemoryTrim, scheduleMemoryTrim } from "../native";
 import { patchSettings, settings } from "../settings";
 import { screenshotTranslate } from "../flows";
 import { dropdownRequest, NO_SELECTION, transNotice, transPinned, transPlacement, transSeed, settingsOpen } from "../state";
-import { closeDropdown, useDropdownKeys } from "./DropdownWindow";
+import { closeDropdown, dismissDropdownOnOwnerPress, useDropdownKeys } from "./DropdownWindow";
 import { TranslatePanel } from "./TranslatePanel";
 import { COLOR_TRANSITION, FLUENT_FONT, FluentButton, IconButton, IconImage, accentColors, colors, fluentTooltip, radii } from "./common";
 import { formatShortcut, isMac, macGlassStyle, macWindowBackdrop } from "./platform";
@@ -345,6 +345,7 @@ export function TranslateWindowContent() {
     <View
       class="flex-1"
       macos={macWindowBackdrop("hudWindow")}
+      onPressDown={() => dismissDropdownOnOwnerPress("translate")}
       style={[
         { backgroundColor: "transparent" },
         mac ? macGlassStyle("window") : undefined,
@@ -408,7 +409,10 @@ export function TranslateWindowContent() {
             size={15}
             compact
             active={historyOpen()}
-            onPress={() => historyOpen.set(!historyOpen())}
+            onPress={() => {
+              closeDropdown();
+              historyOpen.set(!historyOpen());
+            }}
           />
           <PinButton
             pinned={() => transPinned()}

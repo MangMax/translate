@@ -2,10 +2,10 @@ import { ReadingPage } from "./settings/ReadingPage";
 import { Scroll, Text, View, keymap, signal } from "nsh";
 import { createAnimatedValue, createMotion, effect } from "nsh";
 import { currentWindow } from "nsh/desktop";
-import { useDropdownKeys } from "./DropdownWindow";
+import { closeDropdown, dismissDropdownOnOwnerPress, useDropdownKeys } from "./DropdownWindow";
 import { currentAppVersion, updaterState } from "../core/updater";
 import { settings } from "../settings";
-import { capturingHotkey, settingsFocusUpdate } from "../state";
+import { capturingHotkey, dropdownRequest, settingsFocusUpdate } from "../state";
 import { FLUENT_FONT, FluentTextBox, IconButton, IconImage, accentColors, colors, fluentTooltip, motionTokens, radii } from "./common";
 import { isMac, macGlassStyle, macWindowBackdrop } from "./platform";
 import { GeneralPage } from "./settings/GeneralPage";
@@ -251,6 +251,7 @@ export function SettingsContent() {
   });
   const motion = createMotion({ initial: { opacity: 1, translateY: 0 } });
   const selectPage = (next: PageId) => {
+    closeDropdown();
     if (next === "channels" && page() === "channels" && selectedChannelId()) {
       selectedChannelId.set(null);
       return;
@@ -361,6 +362,7 @@ export function SettingsContent() {
         { backgroundColor: "transparent", position: "relative" },
         mac ? macGlassStyle("window") : undefined,
       ]}
+      onPressDown={() => dismissDropdownOnOwnerPress("settings")}
       onLayout={(e: any) => {
         const width = e?.bounds?.size?.width;
         if (width && Math.abs(width - winWidth()) > 1) winWidth.set(width);
@@ -390,6 +392,7 @@ export function SettingsContent() {
             query={() => searchQuery()}
             width={searchWidth}
             onQuery={(value) => {
+              if (dropdownRequest()?.ownerId === "settings") closeDropdown();
               searchQuery.set(value);
               searchActive.set(0);
             }}
@@ -461,6 +464,7 @@ export function SettingsContent() {
             class="flex-1"
             ref={(ref: any) => (scrollRefBox.current = ref)}
             onScroll={(e: any) => {
+              if (dropdownRequest()?.ownerId === "settings") closeDropdown();
               scrollRefBox.offsetY = e.offset.y;
             }}
           >

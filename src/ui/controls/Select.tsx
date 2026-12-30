@@ -62,10 +62,11 @@ export function WinUISelect(props: {
       dropdownRequest.set(null);
       return;
     }
-    // The blur of a click on this trigger closes the open popup moments
-    // before the press lands here — that click means toggle-closed, not
-    // reopen. A different select's press within the window still opens.
-    if (dropdownLastBlurClose.token === token && Date.now() - dropdownLastBlurClose.at < 300) {
+    // The blur or owner-press of a click on this trigger closes the open
+    // popup moments before the press lands here — that click means
+    // toggle-closed, not reopen. A different select's press within the
+    // window still opens.
+    if (dropdownLastBlurClose.token === token && Date.now() - dropdownLastBlurClose.at < 450) {
       return;
     }
     const measured = triggerRef ? await triggerRef.measure() : null;
