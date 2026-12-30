@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/readme/showcase-translate.png" alt="Windows 11 WinUI 3 主窗口暗色与浅色主题并行翻译效果" width="100%" />
+  <img src="assets/readme/showcase-translate.png" alt="Windows 11 WinUI 3 与 macOS Liquid Glass 双平台原生主窗口对照效果" width="100%" />
 </p>
 
 ## 双平台原生体验
@@ -27,12 +27,6 @@
 | 设置与折叠交互 | WinUI `NavigationView` + `SettingsExpander` | 系统设置式悬浮玻璃侧栏 + `Form(.grouped)` 分组列表 + 渠道二级详情页 + 主窗原生 `DisclosureGroup` |
 | 截图与离线 OCR | 全屏冻结遮罩 + 内置 **PP-OCRv6** / Windows OCR | 系统原生交互截图（`screencapture -i`）+ 进程内 **Apple Vision OCR**（~45 ms） |
 | 系统语音与凭据保护 | Windows 系统语音 + **DPAPI** 本机加密 | macOS 系统语音（`say`）+ **Login Keychain** + HMAC-SHA256 |
-
-<p align="center">
-  <img src="assets/readme/macos-translate.png" alt="macOS Liquid Glass 主窗口与原生 DisclosureGroup 并行翻译效果" width="48%" />
-  &nbsp;
-  <img src="assets/readme/macos-settings.png" alt="macOS 系统设置风格悬浮液态玻璃侧栏与合并分组渠道列表" width="48%" />
-</p>
 
 ## 快速开始
 
@@ -68,7 +62,7 @@
 支持 **Google、MyMemory、DeepL、百度翻译、LibreTranslate** 等传统渠道，以及 **OpenAI 兼容、Anthropic、Gemini** 协议的自定义 AI 模型与外部 `.plugin.js` 插件。可在设置页拖拽调整渠道优先级，并自由切换 **并行翻译 / 顺序回退 / 按需加载** 三种调度方式。
 
 <p align="center">
-  <img src="assets/readme/settings-channels.png" alt="Windows 翻译设置窗口中的渠道优先级与多渠道管理" width="100%" />
+  <img src="assets/readme/showcase-settings.png" alt="Windows 11 SettingsExpander 与 macOS Form(.grouped) + Liquid Glass 设置页双平台对照" width="100%" />
 </p>
 
 - **AI 写作与阅读动作**：除普通翻译外，支持润色、解释、词典、总结、技术翻译与自定义提示词（支持 `{targetName}` / `{target}` 占位符）。
